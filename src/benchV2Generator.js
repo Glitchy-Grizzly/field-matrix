@@ -135,10 +135,10 @@ module bench_shell() {
             translate([side * (width/2 + 4.7), -latch_offset + latch_w/2 + 2.0, height/2 - 3.1])
                 cube([0.2, 0.2, 2.2], center=true);
         }
-        // Crisp Parking Detent on the flat face of the Bottom Ear (12mm above pivot)
-        translate([side * (width/2 + hole_offset_x + 1.2), -latch_offset + latch_w/2 + 0.1, -height/2 + 20])
+        // Crisp Parking Detent on the flat face of the Bottom Ear (12mm above pivot, +1.1mm extra reach to engage 16.4mm latch cleanly)
+        translate([side * (width/2 + hole_offset_x + 1.2), -latch_offset + latch_w/2 - 0.7, -height/2 + 20])
           rotate([45, 0, 0])
-          cube([2.4, 1.8, 1.8], center=true);
+          cube([2.4, 2.2, 2.2], center=true);
     }
 
     // 7. Bottom Stacking Pegs
@@ -597,13 +597,13 @@ module bench_latch() {
                     }
                 }
             }
-            // Tapered collar that tucks into the 45-deg ear to hide the screw
+            // Tapered collar that tucks into the 45-deg top ear (limits side-to-side play so latch stays aligned with parking detent)
             translate([0, 0, latch_w / 2])
-                cylinder(h = 1.4, r1 = 2.6, r2 = 2.0, $fn = 32);
+                cylinder(h = 2.4, r1 = 2.6, r2 = 2.0, $fn = 32);
         }
 
-        // M3 pivot clearance bore (3.8mm dia for zero-bind rotation)
-        cylinder(h = latch_w + 4, r = 1.9, center = true);
+        // M3 pivot clearance bore (3.8mm dia for zero-bind rotation, clears full tapered collar)
+        cylinder(h = latch_w + 10, r = 1.9, center = true);
 
         // Generous inner pocket clearing the 1.0mm outer barb (X = -0.3..+2.1mm, Y = -9.1..-13.5mm)
         translate([0.9, -11.3, 0])
@@ -628,8 +628,8 @@ module bench_latch() {
 translate([0, 0, latch_w / 2])
     bench_latch();
 
-// Right-side latch (mirrored in X so collar stays on top for support-free printing)
-translate([24, 0, latch_w / 2])
+// Right-side latch (mirrored in X so collar stays on top for support-free printing; parametric spacing clears thumb tabs)
+translate([tab_reach * 2 + 12, 0, latch_w / 2])
     mirror([1, 0, 0])
     bench_latch();
 `;
@@ -865,10 +865,10 @@ module bench_shell() {
                     translate([side * (width/2 + 4.7), -latch_offset + latch_w/2 + 2.0, height/2 - 3.1])
                         cube([0.2, 0.2, 2.2], center=true);
                 }
-                // Crisp Parking Detent on the flat face of the Bottom Ear (12mm above pivot)
-                translate([side * (width/2 + hole_offset_x + 1.2), -latch_offset + latch_w/2 + 0.1, -height/2 + 20])
+                // Crisp Parking Detent on the flat face of the Bottom Ear (12mm above pivot, +1.1mm extra reach to engage 16.4mm latch cleanly)
+                translate([side * (width/2 + hole_offset_x + 1.2), -latch_offset + latch_w/2 - 0.7, -height/2 + 20])
                     rotate([45, 0, 0])
-                    cube([2.4, 1.8, 1.8], center=true);
+                    cube([2.4, 2.2, 2.2], center=true);
             }
     for (x = [-width/2 + 15, width/2 - 15]) {
         for (y = [-depth/2 + 15, depth/2 - 15]) {
@@ -1132,11 +1132,11 @@ module bench_latch(lw = 16.4, p2h = 13.6, tooth_bite = 0.18, spine_r = 1.5, tab_
                     hull() { translate([3.6, -p2h - 1.0]) circle(r = 1.6); translate([tab_reach, -p2h - 1.1]) circle(r = 1.6); }
                 }
             }
-            // Tapered collar that tucks into the 45-deg ear to hide the screw
+            // Tapered collar that tucks into the 45-deg top ear (limits side-to-side play so latch stays aligned with parking detent)
             translate([0, 0, lw / 2])
-                cylinder(h = 1.4, r1 = 2.6, r2 = 2.0, $fn = 32);
+                cylinder(h = 2.4, r1 = 2.6, r2 = 2.0, $fn = 32);
         }
-        cylinder(h = lw + 8, r = 1.9, center = true);
+        cylinder(h = lw + 10, r = 1.9, center = true);
         translate([0.9, -11.3, 0]) cube([2.4, 4.4, lw + 2], center = true);
         for (gy = [-6.0, -9.0, -12.0]) {
             translate([3.5 + spine_r + 0.35, gy, 0]) cylinder(h = lw + 2, r = 0.55, center = true);
@@ -1184,7 +1184,7 @@ if (layout_mode == "print_plate") {
 
     // Column 3: All Required Cam-Latches Laid Flat on Their Side
     for (l = [0 : ${totalLatches} - 1]) {
-        translate([-width/2 - 45, l * 32, 17.2 / 2])
+        translate([-width/2 - 45, l * 32, 16.4 / 2])
             color(latch_color)
             if (l % 2 == 0) {
                 bench_latch();
