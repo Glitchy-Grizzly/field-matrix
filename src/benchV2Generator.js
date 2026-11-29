@@ -164,12 +164,12 @@ module bench_shell() {
                         cube([2.6, depth - 7.7, 2.6], center=true);
                 }
 
-                // 0.55mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
+                // 1.05mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
                 hull() {
-                    translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.275])
-                        cube([max(12, bay_w - 14), 2.2, 0.55], center=true);
-                    translate([bay_center_x, -depth/2 + 8 + 1.65, height/2 - wall - 0.05])
-                        cube([max(12, bay_w - 14), 0.1, 0.1], center=true);
+                    translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.45])
+                        cube([max(12, bay_w - 14), 2.4, 1.20], center=true);
+                    translate([bay_center_x, -depth/2 + 10.25, height/2 - wall + 0.05])
+                        cube([max(12, bay_w - 14), 0.2, 0.2], center=true);
                 }
             }
         }
@@ -318,13 +318,13 @@ module drawer() {
         }
     }
 
-    // 4. Mated Rear-Top Pull-Out Catch Tab (0.55mm ramped tab on rear wall, engages 0.55mm shell ceiling lip)
+    // 4. Mated Rear-Top Pull-Out Catch Tab (0.45mm vertical-front stop + 20-deg rear insertion ramp, engages 1.05mm shell ceiling lip)
     catch_w = min(18, max(10, drawer_w - 20));
     hull() {
         translate([0, drawer_d/2 - 1.2, drawer_h - 0.1])
             cube([catch_w, 2.4, 0.2], center=true);
-        translate([0, drawer_d/2 - 1.2, drawer_h + 0.50])
-            cube([catch_w - 0.8, 1.4, 0.1], center=true);
+        translate([0, drawer_d/2 - 1.8, drawer_h + 0.40])
+            cube([catch_w, 1.2, 0.1], center=true);
     }
 }
 
@@ -544,21 +544,28 @@ if (lid_style == 3 && show_handle) {
  * includes stow-up parking notches and thumb-pull lever.
  */
 export function generateBenchLatchSCAD({
-    latchW = 17.2,
+    latchW = 16.4,
     pivotToHook = 13.6,
+    toothBite = 0.18,
+    spineR = 1.5,
+    tabReach = 10.5,
 } = {}) {
     return `// ==========================================
-// THE BENCH MATRIX V2 - HEAVY-DUTY CAM LATCH
+// THE BENCH MATRIX V2 - FINGERTIP CAM LATCH
 // ==========================================
 
-/* [Latch Dimensions] */
-latch_w = ${latchW};      // Fits inside 22.0mm channel with 0.3mm clearance per side
-pivot_to_hook = ${pivotToHook}; // Tensioned span from M3 pin to Catch Hook
+/* [Latch Dimensions & Tuning] */
+latch_w = ${latchW};          // Axial width (0.6mm total clearance inside 17.0mm ear gap)
+pivot_to_hook = ${pivotToHook};   // Tensioned span from M3 pin to Catch Hook
+tooth_bite = ${toothBite};        // Snap-over lock interference (0.12=light, 0.18=crisp fingertip, 0.28=firm)
+spine_r = ${spineR};              // Spine half-thickness (1.5 -> 3.0mm flexible PETG spring spine)
+tab_reach = ${tabReach};          // Outward thumb-lever reach from pivot (zero extra vertical height)
 
 /* [Hidden] */
 $fn = 64;
 
 module bench_latch() {
+    tooth_y = -13.2 + tooth_bite;
     difference() {
         union() {
             linear_extrude(height = latch_w, center = true) {
@@ -566,27 +573,27 @@ module bench_latch() {
                     // Upper pivot boss & angled neck stepping outward to clear the 6.5mm shell catch hook (+1.7mm past pivot)
                     hull() {
                         circle(r = 3.4);
-                        translate([3.4, -6.0]) circle(r = 1.9);
+                        translate([3.5, -6.0]) circle(r = spine_r);
                     }
-                    // Springy 3.6mm outer spine (inner face clears +1.7mm catch hook tip by 0.3mm; flexes cleanly for fingertip release)
+                    // Flexible 3.0mm outer spine (inner face at X=+2.0mm clears +1.7mm catch barb by 0.3mm)
                     hull() {
-                        translate([3.4, -6.0]) circle(r = 1.9);
-                        translate([3.6, -pivot_to_hook - 1.0]) circle(r = 1.8);
+                        translate([3.5, -6.0]) circle(r = spine_r);
+                        translate([3.6, -pivot_to_hook - 1.0]) circle(r = 1.6);
                     }
-                    // Mated upward-pointing locking tooth (0.35mm crisp snap-over lock + 35-deg release bevel for effortless fingertip unlatching)
+                    // Mated upward-pointing locking tooth (0.18mm snap-over + ~26-deg release cam ramp for effortless fingertip unlatching)
                     polygon(points = [
-                        [2.0, -13.4],
-                        [0.2, -13.4],
-                        [-0.6, -12.85],
-                        [-2.4, -12.85],
-                        [-2.4, -14.2],
+                        [2.2, -13.65],
+                        [0.8, -13.65],
+                        [-0.5, tooth_y],
+                        [-2.4, tooth_y],
+                        [-2.4, -14.3],
                         [1.8, -16.0],
-                        [4.8, -14.4]
+                        [4.8, -14.6]
                     ]);
-                    // Compact outward-flared thumb-pull tab (total vertical reach 16.6mm -> clears 35mm Trace stowed/closed latches & never wedges behind catch)
+                    // Extended ergonomic thumb-pull shelf (total vertical reach 16.4mm -> clears 35mm Trace stowed/closed latches)
                     hull() {
-                        translate([3.6, -pivot_to_hook - 1.0]) circle(r = 1.8);
-                        translate([8.4, -pivot_to_hook - 1.2]) circle(r = 1.8);
+                        translate([3.6, -pivot_to_hook - 1.0]) circle(r = 1.6);
+                        translate([tab_reach, -pivot_to_hook - 1.1]) circle(r = 1.6);
                     }
                 }
             }
@@ -595,24 +602,24 @@ module bench_latch() {
                 cylinder(h = 1.4, r1 = 2.6, r2 = 2.0, $fn = 32);
         }
 
-        // M3 pivot clearance bore
-        cylinder(h = latch_w + 4, r = 1.8, center = true);
+        // M3 pivot clearance bore (3.8mm dia for zero-bind rotation)
+        cylinder(h = latch_w + 4, r = 1.9, center = true);
 
-        // Clean inner pocket clearing the 1.0mm outer barb (X = -0.3..+2.0mm, Y = -9.4..-13.4mm) while preserving the upward tooth (X = -2.5..-0.5mm)
-        translate([0.85, -11.4, 0])
-            cube([2.3, 4.0, latch_w + 2], center = true);
+        // Generous inner pocket clearing the 1.0mm outer barb (X = -0.3..+2.1mm, Y = -9.1..-13.5mm)
+        translate([0.9, -11.3, 0])
+            cube([2.4, 4.4, latch_w + 2], center = true);
 
         // Tactile finger grip grooves along outer spine
         for (gy = [-6.0, -9.0, -12.0]) {
-            translate([5.6, gy, 0])
-                cylinder(h = latch_w + 2, r = 0.7, center = true);
+            translate([3.5 + spine_r + 0.35, gy, 0])
+                cylinder(h = latch_w + 2, r = 0.55, center = true);
         }
 
-        // Parking detent V-notch (engages shell detent when stowed up)
+        // Light parking detent V-notch (engages shell detent when stowed up, easy one-finger release)
         for (side = [-1, 1]) {
-            translate([3.4, -12.0, side * (latch_w / 2)])
+            translate([3.5, -12.0, side * (latch_w / 2)])
                 rotate([45, 0, 0])
-                cube([2.4, 2.0, 2.0], center = true);
+                cube([2.2, 1.5, 1.5], center = true);
         }
     }
 }
@@ -622,7 +629,7 @@ translate([0, 0, latch_w / 2])
     bench_latch();
 
 // Right-side latch (mirrored in X so collar stays on top for support-free printing)
-translate([22, 0, latch_w / 2])
+translate([24, 0, latch_w / 2])
     mirror([1, 0, 0])
     bench_latch();
 `;
@@ -883,12 +890,12 @@ module bench_shell() {
                       cube([2.6, depth - 7.7, 2.6], center=true);
               }
 
-              // 0.55mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
+              // 1.05mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
               hull() {
-                  translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.275])
-                      cube([max(12, bay_w - 14), 2.2, 0.55], center=true);
-                  translate([bay_center_x, -depth/2 + 8 + 1.65, height/2 - wall - 0.05])
-                      cube([max(12, bay_w - 14), 0.1, 0.1], center=true);
+                  translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.45])
+                      cube([max(12, bay_w - 14), 2.4, 1.20], center=true);
+                  translate([bay_center_x, -depth/2 + 10.25, height/2 - wall + 0.05])
+                      cube([max(12, bay_w - 14), 0.2, 0.2], center=true);
               }
           }
         }
@@ -978,13 +985,13 @@ module drawer(div_rows = 3, div_cols = 1) {
         }
     }
 
-    // 4. Mated Rear-Top Pull-Out Catch Tab (0.55mm ramped tab on rear wall, engages 0.55mm shell ceiling lip)
+    // 4. Mated Rear-Top Pull-Out Catch Tab (0.45mm vertical-front stop + 20-deg rear insertion ramp, engages 1.05mm shell ceiling lip)
     catch_w = min(18, max(10, drawer_w - 20));
     hull() {
         translate([0, drawer_d/2 - 1.2, drawer_h - 0.1])
             cube([catch_w, 2.4, 0.2], center=true);
-        translate([0, drawer_d/2 - 1.2, drawer_h + 0.50])
-            cube([catch_w - 0.8, 1.4, 0.1], center=true);
+        translate([0, drawer_d/2 - 1.8, drawer_h + 0.40])
+            cube([catch_w, 1.2, 0.1], center=true);
     }
 }
 
@@ -1107,37 +1114,38 @@ module carry_handle() {
 }
 
 // --- 4. CAM-LATCH MODULE ---
-module bench_latch(lw = 17.2, p2h = 13.6) {
+module bench_latch(lw = 16.4, p2h = 13.6, tooth_bite = 0.18, spine_r = 1.5, tab_reach = 10.5) {
+    tooth_y = -13.2 + tooth_bite;
     difference() {
         union() {
             linear_extrude(height = lw, center = true) {
                 union() {
-                    // Upper pivot boss & springy outer spine (clears +1.7mm catch hook tip, flexes cleanly for fingertip release)
-                    hull() { circle(r = 3.4); translate([3.4, -6.0]) circle(r = 1.9); }
-                    hull() { translate([3.4, -6.0]) circle(r = 1.9); translate([3.6, -p2h - 1.0]) circle(r = 1.8); }
-                    // Mated upward-pointing locking tooth (0.35mm crisp snap-over lock + 35-deg release bevel for effortless fingertip unlatching)
+                    // Upper pivot boss & flexible 3.0mm outer spine (clears +1.7mm catch hook tip)
+                    hull() { circle(r = 3.4); translate([3.5, -6.0]) circle(r = spine_r); }
+                    hull() { translate([3.5, -6.0]) circle(r = spine_r); translate([3.6, -p2h - 1.0]) circle(r = 1.6); }
+                    // Mated upward-pointing locking tooth (0.18mm snap-over + ~26-deg release cam ramp)
                     polygon(points = [
-                        [2.0, -13.4], [0.2, -13.4], [-0.6, -12.85],
-                        [-2.4, -12.85], [-2.4, -14.2], [1.8, -16.0], [4.8, -14.4]
+                        [2.2, -13.65], [0.8, -13.65], [-0.5, tooth_y],
+                        [-2.4, tooth_y], [-2.4, -14.3], [1.8, -16.0], [4.8, -14.6]
                     ]);
-                    // Compact outward-flared thumb-pull tab (16.6mm vertical reach -> clears 35mm Trace stowed/closed latches)
-                    hull() { translate([3.6, -p2h - 1.0]) circle(r = 1.8); translate([8.4, -p2h - 1.2]) circle(r = 1.8); }
+                    // Extended ergonomic thumb-pull shelf (16.4mm vertical reach -> clears 35mm Trace)
+                    hull() { translate([3.6, -p2h - 1.0]) circle(r = 1.6); translate([tab_reach, -p2h - 1.1]) circle(r = 1.6); }
                 }
             }
             // Tapered collar that tucks into the 45-deg ear to hide the screw
             translate([0, 0, lw / 2])
                 cylinder(h = 1.4, r1 = 2.6, r2 = 2.0, $fn = 32);
         }
-        cylinder(h = lw + 8, r = 1.8, center = true);
-        translate([0.85, -11.4, 0]) cube([2.3, 4.0, lw + 2], center = true);
+        cylinder(h = lw + 8, r = 1.9, center = true);
+        translate([0.9, -11.3, 0]) cube([2.4, 4.4, lw + 2], center = true);
         for (gy = [-6.0, -9.0, -12.0]) {
-            translate([5.6, gy, 0]) cylinder(h = lw + 2, r = 0.7, center = true);
+            translate([3.5 + spine_r + 0.35, gy, 0]) cylinder(h = lw + 2, r = 0.55, center = true);
         }
-        // Parking detent V-notch
+        // Light parking detent V-notch
         for (side = [-1, 1]) {
-            translate([3.4, -12.0, side * (lw / 2)])
+            translate([3.5, -12.0, side * (lw / 2)])
                 rotate([45, 0, 0])
-                cube([2.4, 2.0, 2.0], center = true);
+                cube([2.2, 1.5, 1.5], center = true);
         }
     }
 }
