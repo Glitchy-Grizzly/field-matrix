@@ -176,7 +176,9 @@ module bench_shell() {
     }
 }
 
-rotate([-90, 0, 0]) 
+// Rotate 180° around Z so shell bottom (stacking pegs) faces +Y (Back of Bambu plate -> hides Z-seam on underside)
+rotate([0, 0, 180])
+    rotate([-90, 0, 0])
     bench_shell();
 `;
 }
@@ -528,7 +530,9 @@ module carry_handle() {
     }
 }
 
-rotate([-90, 0, 0])
+// Rotate 180° around Z so lid underside faces +Y (Back of Bambu plate -> hides Z-seam on underside)
+rotate([0, 0, 180])
+    rotate([-90, 0, 0])
     bench_lid();
 
 if (lid_style == 3 && show_handle) {
@@ -597,9 +601,9 @@ module bench_latch() {
                     }
                 }
             }
-            // Tapered collar that tucks into the 45-deg top ear (limits side-to-side play so latch stays aligned with parking detent)
+            // Tapered collar that tucks into the 45-deg top ear (1.9mm height leaves ~1.4mm axial play to smoothly hop parking detent)
             translate([0, 0, latch_w / 2])
-                cylinder(h = 2.4, r1 = 2.6, r2 = 2.0, $fn = 32);
+                cylinder(h = 1.9, r1 = 2.6, r2 = 2.0, $fn = 32);
         }
 
         // M3 pivot clearance bore (3.8mm dia for zero-bind rotation, clears full tapered collar)
@@ -615,12 +619,13 @@ module bench_latch() {
                 cylinder(h = latch_w + 2, r = 0.55, center = true);
         }
 
-        // Light parking detent V-notch (engages shell detent when stowed up, easy one-finger release)
-        for (side = [-1, 1]) {
-            translate([3.5, -12.0, side * (latch_w / 2)])
-                rotate([45, 0, 0])
-                cube([2.2, 1.5, 1.5], center = true);
-        }
+        // Parking detent V-notch + 45-deg outer lead-in chamfer on Bottom-Ear face (Z = -latch_w/2, 100% support-free)
+        translate([3.3, -12.0, -latch_w / 2])
+            rotate([45, 0, 0])
+            cube([2.2, 2.6, 2.6], center = true);
+        translate([5.3, -12.0, -latch_w / 2])
+            rotate([0, -45, 0])
+            cube([2.4, 3.4, 2.4], center = true);
     }
 }
 
@@ -1132,21 +1137,22 @@ module bench_latch(lw = 16.4, p2h = 13.6, tooth_bite = 0.18, spine_r = 1.5, tab_
                     hull() { translate([3.6, -p2h - 1.0]) circle(r = 1.6); translate([tab_reach, -p2h - 1.1]) circle(r = 1.6); }
                 }
             }
-            // Tapered collar that tucks into the 45-deg top ear (limits side-to-side play so latch stays aligned with parking detent)
+            // Tapered collar that tucks into the 45-deg top ear (1.9mm height leaves ~1.4mm axial play to smoothly hop parking detent)
             translate([0, 0, lw / 2])
-                cylinder(h = 2.4, r1 = 2.6, r2 = 2.0, $fn = 32);
+                cylinder(h = 1.9, r1 = 2.6, r2 = 2.0, $fn = 32);
         }
         cylinder(h = lw + 10, r = 1.9, center = true);
         translate([0.9, -11.3, 0]) cube([2.4, 4.4, lw + 2], center = true);
         for (gy = [-6.0, -9.0, -12.0]) {
             translate([3.5 + spine_r + 0.35, gy, 0]) cylinder(h = lw + 2, r = 0.55, center = true);
         }
-        // Light parking detent V-notch
-        for (side = [-1, 1]) {
-            translate([3.5, -12.0, side * (lw / 2)])
-                rotate([45, 0, 0])
-                cube([2.2, 1.5, 1.5], center = true);
-        }
+        // Parking detent V-notch + 45-deg outer lead-in chamfer on Bottom-Ear face (Z = -lw/2, 100% support-free)
+        translate([3.3, -12.0, -lw / 2])
+            rotate([45, 0, 0])
+            cube([2.2, 2.6, 2.6], center = true);
+        translate([5.3, -12.0, -lw / 2])
+            rotate([0, -45, 0])
+            cube([2.4, 3.4, 2.4], center = true);
     }
 }
 
@@ -1156,6 +1162,7 @@ if (layout_mode == "print_plate") {
     if (tiers > 0) {
         for (t = [0 : tiers - 1]) {
             translate([0, t * (height + 24), depth/2])
+                rotate([0, 0, 180])
                 rotate([-90, 0, 0])
                 color(shell_color) bench_shell();
 
@@ -1173,6 +1180,7 @@ if (layout_mode == "print_plate") {
     // Top Lid + Optional Carry Handle (Placed below Shells in Column 1)
     if (lid_style > 0) {
         translate([0, -height - 30, depth/2])
+            rotate([0, 0, 180])
             rotate([-90, 0, 0])
             color(shell_color) bench_lid();
 

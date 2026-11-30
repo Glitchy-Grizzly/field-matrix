@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import * as THREE from 'three';
 import { initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth, signInAnonymously, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   Package,
   Box,
@@ -23,7 +21,6 @@ import {
   HelpCircle,
   Lock,
   Unlock,
-  ArrowLeftRight,
   ExternalLink,
   Download,
   Code,
@@ -57,11 +54,27 @@ const firebaseConfig = {
   measurementId: "G-PZPVDS18S2"
 };
 
-const RECAPTCHA_V3_SITE_KEY = "6LeqWv4tAAAAALkuL2q5NNooELUIXc8xgxhknqfU";
 const FIRESTORE_COLLECTION = "fieldmatrix_orders";
 
-// Paste your Square Checkout / Payment Link URL here when ready for Direct Traffic
-const SQUARE_CHECKOUT_URL = "https://squareup.com/checkout";
+// Safe clipboard copy with fallback for restricted mobile WebViews (e.g. Etsy in-app browser)
+const safeCopyText = (text) => {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => { });
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  } catch {
+    // Never block checkout or UI flow if clipboard is restricted
+  }
+};
 
 // ==========================================
 // 2. PRESET DEFINITIONS (BENCH & CARGO)
@@ -186,7 +199,6 @@ const PRODUCT_CATALOG = {
     name: 'The Bench Matrix',
     subtitle: 'Modular V-Rail Workbench System',
     etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
-    squareUrl: SQUARE_CHECKOUT_URL,
     hasOpenScadGenerator: true
   },
   cargo: {
@@ -194,8 +206,7 @@ const PRODUCT_CATALOG = {
     codePrefix: 'CARGO-',
     name: 'The Cargo Matrix',
     subtitle: 'Print-in-Place Hinged Clamshell Case',
-    etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
-    squareUrl: SQUARE_CHECKOUT_URL,
+    etsyUrl: 'https://www.etsy.com/ca/listing/4627569875',
     hasOpenScadGenerator: true
   },
   ammo: {
@@ -204,7 +215,12 @@ const PRODUCT_CATALOG = {
     name: 'The Ammo Matrix',
     subtitle: 'Ballistic Vault Series',
     etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
-    squareUrl: SQUARE_CHECKOUT_URL,
+    etsyUrlsByCategory: {
+      Rimfire: 'https://www.etsy.com/ca/listing/4629029668',
+      Pistol: 'https://www.etsy.com/shop/FieldMatrix3D',
+      Rifle: 'https://www.etsy.com/shop/FieldMatrix3D',
+      Shotgun: 'https://www.etsy.com/shop/FieldMatrix3D',
+    },
     hasOpenScadGenerator: true
   },
   orbital: {
@@ -213,33 +229,14 @@ const PRODUCT_CATALOG = {
     name: 'The Orbital Matrix',
     subtitle: '4-Tray Swing-Out Storage Box',
     etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
-    squareUrl: SQUARE_CHECKOUT_URL,
     hasOpenScadGenerator: true
   }
-
 };
 
 let db = null;
 let auth = null;
 try {
   const app = initializeApp(firebaseConfig);
-
-  const isLocalOrPreview =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' ||
-      window.location.hostname.includes('github.dev'));
-
-  if (false && typeof window !== 'undefined' && RECAPTCHA_V3_SITE_KEY && !isLocalOrPreview) {
-    try {
-      initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_V3_SITE_KEY),
-        isTokenAutoRefreshEnabled: true
-      });
-    } catch (appCheckErr) {
-      console.warn("App Check initialization notice:", appCheckErr);
-    }
-  }
-
   db = getFirestore(app);
   auth = getAuth(app);
   signInAnonymously(auth).catch((err) => {
@@ -250,32 +247,7 @@ try {
 }
 
 // ==========================================
-// 4. BAMBU LAB PLA COLOR PALETTE (20 COLORS)
-// ==========================================
-const BAMBU_PLA_COLORS = [
-  { id: 'matte-charcoal', name: 'Matte Charcoal', hex: '#1F2022', roughness: 0.78 },
-  { id: 'green', name: 'Green', hex: '#00AE42', roughness: 0.42 },
-  { id: 'brown', name: 'Brown', hex: '#8D432C', roughness: 0.45 },
-  { id: 'gold', name: 'Gold', hex: '#E4BD68', roughness: 0.32, metalness: 0.25 },
-  { id: 'cyan', name: 'Cyan', hex: '#0086D6', roughness: 0.42 },
-  { id: 'matte-apple-green', name: 'Matte Apple Green', hex: '#C2E189', roughness: 0.75 },
-  { id: 'matte-sakura-pink', name: 'Matte Sakura Pink', hex: '#E8AFCF', roughness: 0.75 },
-  { id: 'matte-lemon-yellow', name: 'Matte Lemon Yellow', hex: '#F7D959', roughness: 0.75 },
-  { id: 'matte-lilac-purple', name: 'Matte Lilac Purple', hex: '#AE96D4', roughness: 0.75 },
-  { id: 'matte-latte-brown', name: 'Matte Latte Brown', hex: '#9B7E64', roughness: 0.72 },
-  { id: 'matte-mandarin-orange', name: 'Matte Mandarin Orange', hex: '#F99963', roughness: 0.75 },
-  { id: 'matte-marine-blue', name: 'Matte Marine Blue', hex: '#0078BF', roughness: 0.75 },
-  { id: 'matte-desert-tan', name: 'Matte Desert Tan', hex: '#E8DBB7', roughness: 0.75 },
-  { id: 'matte-grass-green', name: 'Matte Grass Green', hex: '#61C680', roughness: 0.75 },
-  { id: 'matte-ice-blue', name: 'Matte Ice Blue', hex: '#A3D8E1', roughness: 0.75 },
-  { id: 'black', name: 'Black', hex: '#141414', roughness: 0.4 },
-  { id: 'cocoa-brown', name: 'Cocoa Brown', hex: '#6F4E37', roughness: 0.5 },
-  { id: 'hot-pink', name: 'Hot Pink', hex: '#F55A74', roughness: 0.45 },
-  { id: 'blue', name: 'Blue', hex: '#0A2989', roughness: 0.45 },
-  { id: 'dark-grey', name: 'Dark Grey', hex: '#545454', roughness: 0.5 }
-];
-// ==========================================
-// 4.1 BAMBU LAB PETG COLOR PALETTE (13 COLORS)
+// 4. BAMBU LAB PETG COLOR PALETTE (13 COLORS)
 // ==========================================
 const BAMBU_PETG_COLORS = [
   { id: 'petg-orange', name: 'Orange', hex: '#F36B21' },
@@ -604,12 +576,12 @@ export default function App() {
     try {
       const saved = localStorage.getItem('fm_lang');
       if (saved === 'fr' || saved === 'en') return saved;
-    } catch (e) {}
+    } catch (e) { }
     return navigator.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
   });
   const toggleLang = useCallback((nextLang) => {
     setLang(nextLang);
-    try { localStorage.setItem('fm_lang', nextLang); } catch (e) {}
+    try { localStorage.setItem('fm_lang', nextLang); } catch (e) { }
   }, []);
   useEffect(() => {
     if (typeof document !== 'undefined') document.documentElement.lang = lang;
@@ -3050,7 +3022,7 @@ Date: ${new Date().toISOString()}
     if (!designCode) return;
 
     const codeToAdd = designCode;
-    navigator.clipboard.writeText(codeToAdd);
+    safeCopyText(codeToAdd);
     setCodeCopied(true);
     await saveDesignToFirestore(codeToAdd);
 
@@ -3125,7 +3097,7 @@ Date: ${new Date().toISOString()}
   const handleCheckoutActionClick = async () => {
     if (isEtsyMode) {
       if (designCode) {
-        navigator.clipboard.writeText(designCode);
+        safeCopyText(designCode);
         setCodeCopied(true);
         await saveDesignToFirestore(designCode);
       }
@@ -3138,7 +3110,7 @@ Date: ${new Date().toISOString()}
 
       // If the cart is empty, automatically save & check out the current build on screen
       if (itemsToCheckout.length === 0 && designCode) {
-        navigator.clipboard.writeText(designCode);
+        safeCopyText(designCode);
         setCodeCopied(true);
         await saveDesignToFirestore(designCode);
         const orderPayload = buildOrderPayload(designCode);
@@ -3169,11 +3141,13 @@ Date: ${new Date().toISOString()}
         throw new Error(data.error || "Unable to initiate checkout.");
       }
 
-      console.log("SQUARE LINK:", data.url);
       window.location.href = data.url;
     } catch (error) {
       console.error("Checkout Error:", error);
-      alert(`Unable to initiate checkout: ${error.message}`);
+      setStatusBanner({
+        type: 'error',
+        text: `Unable to initiate checkout: ${error.message}`,
+      });
     } finally {
       setIsCheckingOut(false);
     }
@@ -5460,7 +5434,7 @@ Date: ${new Date().toISOString()}
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(
+                      safeCopyText(
                         activeTab === 'ammo'
                           ? generateAmmoMatrixScad(scadExportMode)
                           : activeTab === 'bench'
@@ -5488,7 +5462,7 @@ Date: ${new Date().toISOString()}
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(designCode);
+                      safeCopyText(designCode);
                       saveDesignToFirestore(designCode);
                       setCodeCopied(true);
                       setTimeout(() => setCodeCopied(false), 2500);
@@ -5500,7 +5474,7 @@ Date: ${new Date().toISOString()}
                   </button>
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(generateSpecSheet());
+                      safeCopyText(generateSpecSheet());
                       setCopied(true);
                       setTimeout(() => setCopied(false), 2000);
                     }}
@@ -5516,7 +5490,11 @@ Date: ${new Date().toISOString()}
               {isEtsyMode ? (
                 <div className="flex flex-col items-end gap-2 w-full sm:w-auto">
                   <a
-                    href={currentProductMeta.etsyUrl}
+                    href={
+                      activeTab === 'ammo'
+                        ? (currentProductMeta.etsyUrlsByCategory?.[currentCalSpec?.category] || currentProductMeta.etsyUrl)
+                        : currentProductMeta.etsyUrl
+                    }
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={handleCheckoutActionClick}
