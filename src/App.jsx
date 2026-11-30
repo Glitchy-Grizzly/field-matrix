@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import * as THREE from 'three';
 import { initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth, signInAnonymously, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { getFirestore, doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   Package,
   Box,
@@ -23,12 +21,25 @@ import {
   HelpCircle,
   Lock,
   Unlock,
-  ArrowLeftRight,
   ExternalLink,
   Download,
   Code,
-  Shield
+  Shield,
+  ShoppingCart,
+  Disc
 } from 'lucide-react';
+
+import {
+  generateBenchShellSCAD,
+  generateBenchDrawerSCAD,
+  generateBenchLidSCAD,
+  generateBenchLatchSCAD,
+  generateBenchLabelSCAD,
+  generateBenchFullAssemblySCAD,
+} from './benchV2Generator';
+
+import { generateOrbitalSCAD } from './orbitalGenerator';
+import { TRANSLATIONS } from './i18n';
 
 // ==========================================
 // 1. FIREBASE, APP CHECK & CHECKOUT CONFIGURATION
@@ -43,59 +54,91 @@ const firebaseConfig = {
   measurementId: "G-PZPVDS18S2"
 };
 
-const RECAPTCHA_V3_SITE_KEY = "6LeqWv4tAAAAALkuL2q5NNooELUIXc8xgxhknqfU";
 const FIRESTORE_COLLECTION = "fieldmatrix_orders";
 
-// Paste your Square Checkout / Payment Link URL here when ready for Direct Traffic
-const SQUARE_CHECKOUT_URL = "https://squareup.com/checkout";
+// Safe clipboard copy with fallback for restricted mobile WebViews (e.g. Etsy in-app browser)
+const safeCopyText = (text) => {
+  try {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => { });
+      return;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  } catch {
+    // Never block checkout or UI flow if clipboard is restricted
+  }
+};
 
 // ==========================================
 // 2. PRESET DEFINITIONS (BENCH & CARGO)
 // ==========================================
 const BENCH_PRESETS = {
+  Starter: {
+    id: 'Starter',
+    label: 'Starter',
+    summary: '1 Tier • 35mm Entry Kit',
+    tiers: 1,
+    numDrawers: 2,
+    width: 200,
+    depth: 150,
+    height: 35,
+    lidStyle: 1,
+    etsyPrice: 94.04
+  },
   Trace: {
     id: 'Trace',
     label: 'Trace',
-    summary: '1 Tier • 5 Drawers',
-    tiers: 1,
-    drawersPerTier: 5,
-    width: 110,
-    depth: 95,
-    height: 14.0,
-    etsyPrice: 36.00
+    summary: '2 Tiers • 35mm Low-Profile',
+    tiers: 2,
+    numDrawers: 2,
+    width: 200,
+    depth: 150,
+    height: 35,
+    lidStyle: 1,
+    etsyPrice: 151.86
   },
   Trail: {
     id: 'Trail',
     label: 'Trail',
-    summary: '2 Tiers • 4 Drawers/Tier (8 Total)',
+    summary: '2 Tiers • 50mm Standard',
     tiers: 2,
-    drawersPerTier: 4,
-    width: 140,
-    depth: 110,
-    height: 15.5,
-    etsyPrice: 59.00
+    numDrawers: 2,
+    width: 200,
+    depth: 150,
+    height: 50,
+    lidStyle: 2,
+    etsyPrice: 177.85
   },
   Pursuit: {
     id: 'Pursuit',
     label: 'Pursuit',
-    summary: '2 Tiers • 5 Drawers/Tier (10 Total)',
-    tiers: 2,
-    drawersPerTier: 5,
-    width: 165,
-    depth: 120,
-    height: 17.0,
-    etsyPrice: 82.00
+    summary: '3 Tiers • 50mm Deep Bay',
+    tiers: 3,
+    numDrawers: 2,
+    width: 200,
+    depth: 150,
+    height: 50,
+    lidStyle: 3,
+    etsyPrice: 253.58
   },
   Frontier: {
     id: 'Frontier',
     label: 'Frontier',
-    summary: '3 Tiers • 5 Drawers/Tier (15 Total)',
+    summary: '3 Tiers • 70mm Heavy Duty',
     tiers: 3,
-    drawersPerTier: 5,
-    width: 185,
-    depth: 120,
-    height: 18.0,
-    etsyPrice: 114.00
+    numDrawers: 3,
+    width: 200,
+    depth: 150,
+    height: 70,
+    lidStyle: 3,
+    etsyPrice: 330.47
   }
 };
 
@@ -142,7 +185,7 @@ const CARGO_PRESETS = {
     height: 35,
     compX: 4,
     compY: 3,
-    etsyPrice: 85.00
+    etsyPrice: 82.00
   }
 };
 
@@ -154,27 +197,38 @@ const PRODUCT_CATALOG = {
     id: 'bench',
     codePrefix: 'BENCH-',
     name: 'The Bench Matrix',
-    subtitle: 'Modular Swing-Drawer Storage System',
-    etsyUrl: 'https://www.etsy.com/ca/listing/4609941600/the-bench-matrix-modular-organizer',
-    squareUrl: SQUARE_CHECKOUT_URL,
-    hasOpenScadGenerator: false
+    subtitle: 'Modular V-Rail Workbench System',
+    etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
+    hasOpenScadGenerator: true
   },
   cargo: {
     id: 'cargo',
     codePrefix: 'CARGO-',
     name: 'The Cargo Matrix',
     subtitle: 'Print-in-Place Hinged Clamshell Case',
-    etsyUrl: 'https://www.etsy.com/shop/GlitchyGrizzly',
-    squareUrl: SQUARE_CHECKOUT_URL,
+    etsyUrl: 'https://www.etsy.com/ca/listing/4627569875',
     hasOpenScadGenerator: true
   },
-  ammo:{
+  ammo: {
     id: 'ammo',
     codePrefix: 'AMMO-',
     name: 'The Ammo Matrix',
     subtitle: 'Ballistic Vault Series',
-    etsyUrl: 'https://www.etsy.com/shop/GlitchyGrizzly',
-    squareUrl: SQUARE_CHECKOUT_URL,
+    etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
+    etsyUrlsByCategory: {
+      Rimfire: 'https://www.etsy.com/ca/listing/4629029668',
+      Pistol: 'https://www.etsy.com/shop/FieldMatrix3D',
+      Rifle: 'https://www.etsy.com/shop/FieldMatrix3D',
+      Shotgun: 'https://www.etsy.com/shop/FieldMatrix3D',
+    },
+    hasOpenScadGenerator: true
+  },
+  orbital: {
+    id: 'orbital',
+    codePrefix: 'ORBITAL-',
+    name: 'The Orbital Matrix',
+    subtitle: '4-Tray Swing-Out Storage Box',
+    etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
     hasOpenScadGenerator: true
   }
 };
@@ -183,23 +237,6 @@ let db = null;
 let auth = null;
 try {
   const app = initializeApp(firebaseConfig);
-
-  const isLocalOrPreview =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' ||
-      window.location.hostname.includes('github.dev'));
-
-  if (false && typeof window !== 'undefined' && RECAPTCHA_V3_SITE_KEY && !isLocalOrPreview) {
-    try {
-      initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_V3_SITE_KEY),
-        isTokenAutoRefreshEnabled: true
-      });
-    } catch (appCheckErr) {
-      console.warn("App Check initialization notice:", appCheckErr);
-    }
-  }
-
   db = getFirestore(app);
   auth = getAuth(app);
   signInAnonymously(auth).catch((err) => {
@@ -210,32 +247,7 @@ try {
 }
 
 // ==========================================
-// 4. BAMBU LAB PLA COLOR PALETTE (20 COLORS)
-// ==========================================
-const BAMBU_PLA_COLORS = [
-  { id: 'matte-charcoal', name: 'Matte Charcoal', hex: '#1F2022', roughness: 0.78 },
-  { id: 'green', name: 'Green', hex: '#00AE42', roughness: 0.42 },
-  { id: 'brown', name: 'Brown', hex: '#8D432C', roughness: 0.45 },
-  { id: 'gold', name: 'Gold', hex: '#E4BD68', roughness: 0.32, metalness: 0.25 },
-  { id: 'cyan', name: 'Cyan', hex: '#0086D6', roughness: 0.42 },
-  { id: 'matte-apple-green', name: 'Matte Apple Green', hex: '#C2E189', roughness: 0.75 },
-  { id: 'matte-sakura-pink', name: 'Matte Sakura Pink', hex: '#E8AFCF', roughness: 0.75 },
-  { id: 'matte-lemon-yellow', name: 'Matte Lemon Yellow', hex: '#F7D959', roughness: 0.75 },
-  { id: 'matte-lilac-purple', name: 'Matte Lilac Purple', hex: '#AE96D4', roughness: 0.75 },
-  { id: 'matte-latte-brown', name: 'Matte Latte Brown', hex: '#9B7E64', roughness: 0.72 },
-  { id: 'matte-mandarin-orange', name: 'Matte Mandarin Orange', hex: '#F99963', roughness: 0.75 },
-  { id: 'matte-marine-blue', name: 'Matte Marine Blue', hex: '#0078BF', roughness: 0.75 },
-  { id: 'matte-desert-tan', name: 'Matte Desert Tan', hex: '#E8DBB7', roughness: 0.75 },
-  { id: 'matte-grass-green', name: 'Matte Grass Green', hex: '#61C680', roughness: 0.75 },
-  { id: 'matte-ice-blue', name: 'Matte Ice Blue', hex: '#A3D8E1', roughness: 0.75 },
-  { id: 'black', name: 'Black', hex: '#141414', roughness: 0.4 },
-  { id: 'cocoa-brown', name: 'Cocoa Brown', hex: '#6F4E37', roughness: 0.5 },
-  { id: 'hot-pink', name: 'Hot Pink', hex: '#F55A74', roughness: 0.45 },
-  { id: 'blue', name: 'Blue', hex: '#0A2989', roughness: 0.45 },
-  { id: 'dark-grey', name: 'Dark Grey', hex: '#545454', roughness: 0.5 }
-];
-// ==========================================
-// 4.1 BAMBU LAB PETG COLOR PALETTE (13 COLORS)
+// 4. BAMBU LAB PETG COLOR PALETTE (13 COLORS)
 // ==========================================
 const BAMBU_PETG_COLORS = [
   { id: 'petg-orange', name: 'Orange', hex: '#F36B21' },
@@ -256,24 +268,24 @@ const BAMBU_PETG_COLORS = [
 
 const P1S_MAX_HEIGHT_MM = 250.0;
 const AMMO_CALIBERS = {
-  '22lr':   { id: '22lr',   name: '.22 Long Rifle',        short: '22LR',   category: 'Rimfire', holeDia: 6.0,  pitch: 7.8,  oal: 25.4, trayZ: 14.5, shellZ: 36.0, badge: 'LAUNCH' },
-  '17hmr':  { id: '17hmr',  name: '.17 HMR',               short: '.17HMR', category: 'Rimfire', holeDia: 6.0,  pitch: 7.8,  oal: 34.3, trayZ: 18.0, shellZ: 45.0 },
-  '9mm':    { id: '9mm',    name: '9x19mm Parabellum',     short: '9MM',    category: 'Pistol',  holeDia: 10.3, pitch: 12.2, oal: 29.7, trayZ: 16.5, shellZ: 40.5 },
-  '45acp':  { id: '45acp',  name: '.45 ACP',               short: '.45ACP', category: 'Pistol',  holeDia: 12.5, pitch: 14.5, oal: 32.4, trayZ: 18.0, shellZ: 43.0 },
-  '357mag': { id: '357mag', name: '.38 Spl / .357 Mag',    short: '.357',   category: 'Pistol',  holeDia: 10.2, pitch: 12.2, oal: 40.4, trayZ: 22.0, shellZ: 51.0 },
-  '44mag':  { id: '44mag',  name: '.44 S&W Spl / .44 Mag', short: '.44MAG', category: 'Pistol',  holeDia: 12.0, pitch: 15.0, oal: 40.9, trayZ: 22.0, shellZ: 53.0 },
-  '45colt': { id: '45colt', name: '.45 Colt (.45 LC)',     short: '.45LC',  category: 'Pistol',  holeDia: 12.6, pitch: 15.0, oal: 40.6, trayZ: 22.0, shellZ: 53.0 },
-  '223rem': { id: '223rem', name: '.223 Rem / 5.56 NATO',  short: '5.56',   category: 'Rifle',   holeDia: 10.0, pitch: 12.0, oal: 57.4, trayZ: 28.0, shellZ: 68.0 },
-  '308win': { id: '308win', name: '.308 Win / 7.62 NATO',  short: '.308',   category: 'Rifle',   holeDia: 12.4, pitch: 14.6, oal: 71.1, trayZ: 34.0, shellZ: 82.0 },
-  '270win': { id: '270win', name: '.270 Winchester',       short: '.270',   category: 'Rifle',   holeDia: 12.4, pitch: 14.6, oal: 84.8, trayZ: 40.0, shellZ: 95.5 },
-  '3006':   { id: '3006',   name: '.30-06 Springfield',    short: '.30-06', category: 'Rifle',   holeDia: 12.4, pitch: 14.6, oal: 84.8, trayZ: 40.0, shellZ: 95.5 },
-  '300wm':  { id: '300wm',  name: '.300 Win Mag',          short: '.300WM', category: 'Rifle',   holeDia: 13.8, pitch: 16.2, oal: 85.0, trayZ: 40.0, shellZ: 96.0 },
-  '20ga':   { id: '20ga',   name: '20 Gauge (2.75" / 3")', short: '20GA',   category: 'Shotgun', holeDia: 19.8, pitch: 22.0, oal: 70.0, trayZ: 35.0, shellZ: 81.0 },
-  '12ga':   { id: '12ga',   name: '12 Gauge (2.75" / 3")', short: '12GA',   category: 'Shotgun', holeDia: 21.2, pitch: 23.5, oal: 70.0, trayZ: 35.0, shellZ: 81.0 },
+  '22lr': { id: '22lr', name: '.22 Long Rifle', short: '22LR', category: 'Rimfire', holeDia: 6.0, pitch: 7.8, oal: 25.4, trayZ: 14.5, shellZ: 36.0, badge: 'LAUNCH' },
+  '17hmr': { id: '17hmr', name: '.17 HMR', short: '.17HMR', category: 'Rimfire', holeDia: 6.0, pitch: 7.8, oal: 34.3, trayZ: 18.0, shellZ: 45.0 },
+  '9mm': { id: '9mm', name: '9x19mm Parabellum', short: '9MM', category: 'Pistol', holeDia: 10.3, pitch: 12.2, oal: 29.7, trayZ: 16.5, shellZ: 40.5 },
+  '45acp': { id: '45acp', name: '.45 ACP', short: '.45ACP', category: 'Pistol', holeDia: 12.5, pitch: 14.5, oal: 32.4, trayZ: 18.0, shellZ: 43.0 },
+  '357mag': { id: '357mag', name: '.38 Spl / .357 Mag', short: '.357', category: 'Pistol', holeDia: 10.2, pitch: 12.2, oal: 40.4, trayZ: 22.0, shellZ: 51.0 },
+  '44mag': { id: '44mag', name: '.44 S&W Spl / .44 Mag', short: '.44MAG', category: 'Pistol', holeDia: 12.0, pitch: 15.0, oal: 40.9, trayZ: 22.0, shellZ: 53.0 },
+  '45colt': { id: '45colt', name: '.45 Colt (.45 LC)', short: '.45LC', category: 'Pistol', holeDia: 12.6, pitch: 15.0, oal: 40.6, trayZ: 22.0, shellZ: 53.0 },
+  '223rem': { id: '223rem', name: '.223 Rem / 5.56 NATO', short: '5.56', category: 'Rifle', holeDia: 10.0, pitch: 12.0, oal: 57.4, trayZ: 28.0, shellZ: 68.0 },
+  '308win': { id: '308win', name: '.308 Win / 7.62 NATO', short: '.308', category: 'Rifle', holeDia: 12.4, pitch: 14.6, oal: 71.1, trayZ: 34.0, shellZ: 82.0 },
+  '270win': { id: '270win', name: '.270 Winchester', short: '.270', category: 'Rifle', holeDia: 12.4, pitch: 14.6, oal: 84.8, trayZ: 40.0, shellZ: 95.5 },
+  '3006': { id: '3006', name: '.30-06 Springfield', short: '.30-06', category: 'Rifle', holeDia: 12.4, pitch: 14.6, oal: 84.8, trayZ: 40.0, shellZ: 95.5 },
+  '300wm': { id: '300wm', name: '.300 Win Mag', short: '.300WM', category: 'Rifle', holeDia: 13.8, pitch: 16.2, oal: 85.0, trayZ: 40.0, shellZ: 96.0 },
+  '20ga': { id: '20ga', name: '20 Gauge (2.75" / 3")', short: '20GA', category: 'Shotgun', holeDia: 19.8, pitch: 22.0, oal: 70.0, trayZ: 35.0, shellZ: 81.0 },
+  '12ga': { id: '12ga', name: '12 Gauge (2.75" / 3")', short: '12GA', category: 'Shotgun', holeDia: 21.2, pitch: 23.5, oal: 70.0, trayZ: 35.0, shellZ: 81.0 },
 };
 
 const AMMO_ETSY_PRESETS = [
-  { id: '50',  rounds: 50,  cols: 10, rows: 5,  label: 'Standard Retail Box' },
+  { id: '50', rounds: 50, cols: 10, rows: 5, label: 'Standard Retail Box' },
   { id: '100', rounds: 100, cols: 10, rows: 10, label: 'Weekend Range Pack' },
   { id: '250', rounds: 250, cols: 25, rows: 10, label: 'Half-Brick Bulk Case' },
 ];
@@ -309,11 +321,10 @@ function InfoPopover({ title, text, formula }) {
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className={`w-4 h-4 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${
-          open
-            ? 'bg-[#38bdf8] text-[#0b0f19]'
-            : 'bg-[#1e293b] text-[#94a3b8] hover:bg-[#334155] hover:text-white'
-        }`}
+        className={`w-4 h-4 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors ${open
+          ? 'bg-[#38bdf8] text-[#0b0f19]'
+          : 'bg-[#1e293b] text-[#94a3b8] hover:bg-[#334155] hover:text-white'
+          }`}
       >
         <HelpCircle size={11} />
       </span>
@@ -557,36 +568,71 @@ function createDrawerContourPoints(hw, hd, cornerR, notchR, openSide, handlePos,
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('bench');
+  const [lang, setLang] = useState(() => {
+    if (typeof window === 'undefined') return 'en';
+    const params = new URLSearchParams(window.location.search);
+    const qLang = (params.get('lang') || '').toLowerCase();
+    if (qLang === 'fr' || qLang === 'en') return qLang;
+    try {
+      const saved = localStorage.getItem('fm_lang');
+      if (saved === 'fr' || saved === 'en') return saved;
+    } catch (e) { }
+    return navigator.language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+  });
+  const toggleLang = useCallback((nextLang) => {
+    setLang(nextLang);
+    try { localStorage.setItem('fm_lang', nextLang); } catch (e) { }
+  }, []);
+  useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.lang = lang;
+  }, [lang]);
+  const t = useCallback(
+    (key) => TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.en[key] ?? key,
+    [lang]
+  );
+  const colorName = useCallback(
+    (col) => (col ? (TRANSLATIONS[lang]?.[`color_${col.id}`] ?? col.name) : ''),
+    [lang]
+  );
+  const [lockedProductSlug, setLockedProductSlug] = useState(null); // 'bench' | 'cargo' | 'ammo' | 'orbital' | null
+  const [lockedAmmoCategory, setLockedAmmoCategory] = useState(null); // 'Rimfire' | 'Pistol' | 'Rifle' | 'Shotgun' | null
   const [isSuccessPage, setIsSuccessPage] = useState(false);
   useEffect(() => {
-    const path = window.location.pathname.toLowerCase();
+    const path = window.location.pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
     const params = new URLSearchParams(window.location.search);
-    
-    if (path === '/success') {
+
+    if (path === 'success') {
       setIsSuccessPage(true);
       return;
     }
 
-    // Check if the path matches a product slug (e.g. /cargo, /ammo, /bench)
-    const slug = path.replace('/', '');
-    if (slug && PRODUCT_CATALOG[slug]) {
-      setActiveTab(slug);
+    // Check if the path matches a product slug (e.g. /cargo, /ammo, /bench, /orbital)
+    if (path && PRODUCT_CATALOG[path]) {
+      setActiveTab(path);
+      setLockedProductSlug(path);
       setIsEtsyMode(true); // Automatically lock to Etsy purchase funnel
-      
-      // Auto-select caliber if passed in the URL (e.g., /ammo?cal=9mm)
-      if (slug === 'ammo') {
-        const calParam = params.get('cal');
-        if (calParam && AMMO_CALIBERS[calParam.toLowerCase()]) {
-          const targetCal = AMMO_CALIBERS[calParam.toLowerCase()];
-          
-          // Lock the UI to only show this specific pricing category!
-          setLockedCategory(targetCal.category); 
-          
-          // Delay state update slightly to ensure the tab transition is complete
-          setTimeout(() => {
-            handleSelectAmmoCaliber(calParam.toLowerCase());
-          }, 10);
-        }
+    }
+
+    // Parse optional ?cal= parameter for Ammo Matrix category locking (e.g. /ammo?cal=22lr, 9mm, 308win, 12ga or category name)
+    const calParam = (params.get('cal') || params.get('category') || '').toLowerCase().trim();
+    if (calParam) {
+      const categoryDefaults = {
+        rimfire: { category: 'Rimfire', calId: '22lr' },
+        pistol: { category: 'Pistol', calId: '9mm' },
+        rifle: { category: 'Rifle', calId: '308win' },
+        shotgun: { category: 'Shotgun', calId: '12ga' },
+      };
+      if (AMMO_CALIBERS[calParam]) {
+        const spec = AMMO_CALIBERS[calParam];
+        setLockedAmmoCategory(spec.category);
+        setAmmoCaliber(spec.id);
+        setAmmoLidTitle(spec.short);
+      } else if (categoryDefaults[calParam]) {
+        const def = categoryDefaults[calParam];
+        const spec = AMMO_CALIBERS[def.calId];
+        setLockedAmmoCategory(def.category);
+        setAmmoCaliber(spec.id);
+        setAmmoLidTitle(spec.short);
       }
     }
   }, []);
@@ -594,12 +640,16 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
   const [designCode, setDesignCode] = useState('');
+  const isLocalDevHost =
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
   const [adminMode, setAdminMode] = useState(false);
-  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [adminUnlocked, setAdminUnlocked] = useState(isLocalDevHost);
 
   // <-- PASTE THE USEEFFECT RIGHT HERE -->
   useEffect(() => {
-    document.title = `FieldMatrix 3D - ${PRODUCT_CATALOG[activeTab]?.name || 'Configurator'}`;
+    document.title = `Field Matrix - ${PRODUCT_CATALOG[activeTab]?.name || 'Configurator'}`;
   }, [activeTab]);
   // <------------------------------------>
 
@@ -613,7 +663,6 @@ export default function App() {
   // ==========================================
   // PRODUCT 3 STATE: THE AMMO MATRIX
   // ==========================================
-  const [lockedCategory, setLockedCategory] = useState(null);
   const [ammoCaliber, setAmmoCaliber] = useState('9mm');
   const [ammoPreset, setAmmoPreset] = useState('50');
   const [ammoCols, setAmmoCols] = useState(10);
@@ -621,12 +670,13 @@ export default function App() {
   const [ammoRows, setAmmoRows] = useState(5);
   const [ammoLidFont, setAmmoLidFont] = useState('Impact');
   const [enableAmmoLidBorder, setEnableAmmoLidBorder] = useState(true);
-  
+
   // Colors are stored as IDs to match the Swatch Grid!
   const [ammoBaseColorId, setAmmoBaseColorId] = useState('petg-pine-green');
   const [ammoLidColorId, setAmmoLidColorId] = useState('petg-black');
   const [ammoTrayColorId, setAmmoTrayColorId] = useState('petg-dark-beige');
   const [ammoLatchColorId, setAmmoLatchColorId] = useState('petg-orange');
+  const [ammoColorTab, setAmmoColorTab] = useState('base'); // 'base' | 'lid' | 'tray' | 'latch'
 
   const activeAmmoBaseColor = useMemo(
     () => BAMBU_PETG_COLORS.find((c) => c.id === ammoBaseColorId) || BAMBU_PETG_COLORS[12],
@@ -648,14 +698,14 @@ export default function App() {
   // Text & Viewport States
   const [ammoLidTitle, setAmmoLidTitle] = useState('9MM');
   const [showAmmoRoundCount, setShowAmmoRoundCount] = useState(true);
-  const [ammoHingeAngle, setAmmoHingeAngle] = useState(0); 
+  const [ammoHingeAngle, setAmmoHingeAngle] = useState(0);
   const [ammoTrayPose, setAmmoTrayPose] = useState('seated'); // 'seated', 'extracted', 'bench'
   const [showAmmoRounds, setShowAmmoRounds] = useState(true);
   const [showMagnetXray, setShowMagnetXray] = useState(false);
 
   // Derived Ammo Matrix Geometry (254.5mm max outer shell fits 256x256mm build plate)
   const currentCalSpec = AMMO_CALIBERS[ammoCaliber] || AMMO_CALIBERS['22lr'];
-  
+
   // Max even columns & max rows that fit on a 256mm plate (including 6.5mm spine + 6.4mm tray wall + 12.8mm shell wall)
   const maxSafeCols = Math.min(24, Math.max(2, Math.floor((254.5 - 25.7) / currentCalSpec.pitch / 2) * 2));
   const maxSafeRows = Math.min(20, Math.max(3, Math.floor((254.5 - 19.2) / currentCalSpec.pitch)));
@@ -672,23 +722,31 @@ export default function App() {
     const mRows = Math.min(20, Math.max(3, Math.floor((254.5 - 19.2) / calSpec.pitch)));
 
     if (calSpec.category === 'Shotgun') {
-      // 20GA & 12GA: 3 distinct balanced tiers up to full 10x10 (100 shells) plate max
+      // 20GA & 12GA: Right-sized real-world tiers (24 / 48 / 64 shells); sliders still allow custom up to plate max
       return [
-        { id: '50',  cols: Math.min(6, mCols),  rows: Math.min(4, mRows),  label: 'Standard Retail Box' },
-        { id: '100', cols: Math.min(8, mCols),  rows: Math.min(6, mRows),  label: 'Weekend Range Pack' },
-        { id: '250', cols: mCols,               rows: mRows,               label: 'Half-Brick Bulk Case' },
+        { id: '50', cols: Math.min(6, mCols), rows: Math.min(4, mRows), label: 'Standard Retail Box' },
+        { id: '100', cols: Math.min(8, mCols), rows: Math.min(6, mRows), label: 'Weekend Range Pack' },
+        { id: '250', cols: Math.min(8, mCols), rows: Math.min(8, mRows), label: 'Bulk Range Case' },
       ];
     }
-    // Rimfire, Pistol & Rifle: Standard (10x5), Weekend (min(10, mCols-2) x min(10, mRows-2)), Bulk (Max Safe Plate)
+    if (calSpec.category === 'Rifle') {
+      // Rifle: Right-sized real-world tiers (20 / 50 / 100 rounds); sliders still allow custom up to plate max
+      return [
+        { id: '50', cols: Math.min(4, mCols), rows: Math.min(5, mRows), label: 'Standard Retail Box' },
+        { id: '100', cols: Math.min(10, mCols), rows: Math.min(5, mRows), label: 'Weekend Range Pack' },
+        { id: '250', cols: Math.min(10, mCols), rows: Math.min(10, mRows), label: 'Bulk Range Case' },
+      ];
+    }
+    // Rimfire & Pistol: Standard (10x5), Weekend (min(10, mCols-2) x min(10, mRows-2)), Bulk (Max Safe Plate)
     const bulkCols = mCols;
     const bulkRows = Math.min(12, mRows);
     const wkndCols = Math.min(10, Math.max(4, bulkCols - 2));
     const wkndRows = Math.min(10, Math.max(4, bulkRows - 2));
-    const stdCols  = Math.min(10, wkndCols);
-    const stdRows  = Math.min(5, Math.max(3, wkndRows - 2));
+    const stdCols = Math.min(10, wkndCols);
+    const stdRows = Math.min(5, Math.max(3, wkndRows - 2));
 
     return [
-      { id: '50',  cols: stdCols,  rows: stdRows,  label: 'Standard Retail Box' },
+      { id: '50', cols: stdCols, rows: stdRows, label: 'Standard Retail Box' },
       { id: '100', cols: wkndCols, rows: wkndRows, label: 'Weekend Range Pack' },
       { id: '250', cols: bulkCols, rows: bulkRows, label: 'Half-Brick Bulk Case' },
     ];
@@ -717,7 +775,7 @@ export default function App() {
   const isAmmoWeekend = ammoTotalRounds >= 75 && ammoTotalRounds < 150;
   const isShotgun = currentCalSpec?.category === 'Shotgun';
   const isRifle = currentCalSpec?.category === 'Rifle';
-  
+
   let activeMagnetDia = 5.0; // Default Light Duty (5x2mm)
   if (isShotgun || isAmmoBulk) {
     activeMagnetDia = 8.0; // Heavy Duty (8x2mm)
@@ -736,12 +794,47 @@ export default function App() {
     }
   }, [ammoMaxLidChars, ammoLidTitle]);
 
-  // Estimated PETG Mass (grams) & Print Time (hours)
-  const ammoEstimatedGrams = Math.round(
-    ((ammoShellX * ammoShellY * 3.2 + (ammoShellX + ammoShellY) * 2 * ammoShellZ * 2.8) * 0.00127) +
-    ((ammoTrayX * ammoTrayY * ammoTrayZ * 0.38) * 0.00127)
-  );
-  const ammoEstimatedHours = Number((ammoEstimatedGrams / 28).toFixed(1));
+  // Shared Ammo Matrix Mass, Print Time & COGS Pricing Metrics (Synced with Bench Matrix Rates)
+  const ammoCostMetrics = useMemo(() => {
+    const shellGrams =
+      (ammoShellX * ammoShellY * 3.2 + (ammoShellX + ammoShellY) * 2 * ammoShellZ * 2.8) * 0.00127;
+    const trayGrams = ammoTrayX * ammoTrayY * ammoTrayZ * 0.38 * 0.00127;
+    const tpuPadGrams = ammoTrayX * ammoTrayY * 5.5 * 0.22 * 0.00121;
+    const totalGrams = Math.round(shellGrams + trayGrams + tpuPadGrams);
+    const totalHours = Number((totalGrams / 28).toFixed(1));
+
+    const filamentCost = (totalGrams / 1000) * 17.99; // Bambu Lab PETG/TPU avg ($17.99/kg)
+    const failureCost = filamentCost * 0.05;          // 5% failure allowance
+    const magnetUnitCost = activeMagnetDia >= 8 ? 0.12 : activeMagnetDia >= 6 ? 0.10 : 0.08;
+    const hardwareCost = 0.80 + ammoTotalMagnets * magnetUnitCost; // 4x M3x20 SHCS + 4x M3 Nuts + magnets
+    const depreciationCost = totalHours * 0.35;       // $0.35/hr machine depreciation
+    const electricityCost = totalHours * 0.014;       // 200W * $0.07/kWh
+    const laborCost = totalHours * 0.50;              // $0.50/hr time & labor
+    const packagingCost = 2.50;                       // Box + bubble wrap + label
+
+    const totalCost =
+      filamentCost +
+      failureCost +
+      hardwareCost +
+      depreciationCost +
+      electricityCost +
+      laborCost +
+      packagingCost;
+
+    const online3x = (totalCost * 3 + 0.90) / (1 - 0.028);
+    const etsyPrice = online3x * 1.18;
+
+    return {
+      totalGrams,
+      totalHours,
+      totalCost: Number(totalCost.toFixed(2)),
+      directPrice: Number(online3x.toFixed(2)),
+      etsyPrice: Number(etsyPrice.toFixed(2)),
+    };
+  }, [ammoShellX, ammoShellY, ammoShellZ, ammoTrayX, ammoTrayY, ammoTrayZ, activeMagnetDia, ammoTotalMagnets]);
+
+  const ammoEstimatedGrams = ammoCostMetrics.totalGrams;
+  const ammoEstimatedHours = ammoCostMetrics.totalHours;
 
   // Switch caliber helper
   const handleSelectAmmoCaliber = (calId) => {
@@ -770,11 +863,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const src = (params.get('source') || params.get('mode') || '').toLowerCase();
     if (src === 'etsy') {
-      try { sessionStorage.setItem('fm_channel', 'etsy'); } catch (e) {}
+      try { sessionStorage.setItem('fm_channel', 'etsy'); } catch (e) { }
       return true;
     }
     if (src === 'direct') {
-      try { sessionStorage.setItem('fm_channel', 'direct'); } catch (e) {}
+      try { sessionStorage.setItem('fm_channel', 'direct'); } catch (e) { }
       return false;
     }
     try {
@@ -786,27 +879,31 @@ export default function App() {
 
   const toggleChannelMode = (etsyActive) => {
     setIsEtsyMode(etsyActive);
+    if (!etsyActive) {
+      setLockedProductSlug(null);
+      setLockedAmmoCategory(null);
+    }
     try {
       sessionStorage.setItem('fm_channel', etsyActive ? 'etsy' : 'direct');
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const PRODUCT_META = {
-  bench: {
-    name: 'Bench Matrix',
-    subtitle: 'Modular Drawer System',
-  },
-  cargo: {
-    name: 'Cargo Matrix',
-    subtitle: 'Rugged Case System',
-  },
-  ammo: {
-    name: 'AmmoMatrix',
-    subtitle: 'Ballistic Vault Series',
-  },
-};
+    bench: {
+      name: 'Bench Matrix',
+      subtitle: 'Modular Drawer System',
+    },
+    cargo: {
+      name: 'Cargo Matrix',
+      subtitle: 'Rugged Case System',
+    },
+    ammo: {
+      name: 'AmmoMatrix',
+      subtitle: 'Ballistic Vault Series',
+    },
+  };
 
-// It MUST look exactly like this, using the activeTab state!
+  // It MUST look exactly like this, using the activeTab state!
   const currentProductMeta = PRODUCT_CATALOG[activeTab] || PRODUCT_CATALOG.bench;
 
   const triggerHiddenAdmin = useCallback(() => {
@@ -837,16 +934,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [triggerHiddenAdmin]);
 
-  const handleVerifyPin = (e) => {
-    e.preventDefault();
-    if (adminPinInput.trim() === ADMIN_SECRET_PIN) {
-      setAdminUnlocked(true);
-      setAdminPinError(false);
-    } else {
-      setAdminPinError(true);
-    }
-  };
-
   const [openSections, setOpenSections] = useState({
     config: true,
     labels: true,
@@ -858,40 +945,44 @@ export default function App() {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
 
   // ==========================================
-  // PRODUCT 1 STATE: THE BENCH MATRIX
+  // PRODUCT 1 STATE: THE BENCH MATRIX V2
   // ==========================================
   const [sizePreset, setSizePreset] = useState('Trail');
-  const [tiers, setTiers] = useState(BENCH_PRESETS.Trail.tiers);
-  const [drawersPerTier, setDrawersPerTier] = useState(BENCH_PRESETS.Trail.drawersPerTier);
-  const [opening, setOpening] = useState('Left');
-  const [handlePos, setHandlePos] = useState('Front');
-  const [width, setWidth] = useState(BENCH_PRESETS.Trail.width);
-  const [depth, setDepth] = useState(BENCH_PRESETS.Trail.depth);
-  const [height, setHeight] = useState(BENCH_PRESETS.Trail.height);
-  const [lockToP1S, setLockToP1S] = useState(true);
+  const [tiers, setTiers] = useState(BENCH_PRESETS.Trail.tiers); // Number of stacked shells (1-4)
+  const [drawersPerTier, setDrawersPerTier] = useState(BENCH_PRESETS.Trail.numDrawers); // 1, 2, or 3 bays wide per shell
+  const [benchLidStyle, setBenchLidStyle] = useState(BENCH_PRESETS.Trail.lidStyle); // 1=Worktop, 2=Organizer, 3=Carry Handle
+  const [width, setWidth] = useState(BENCH_PRESETS.Trail.width); // 200mm
+  const [depth, setDepth] = useState(BENCH_PRESETS.Trail.depth); // 150mm
+  const [height, setHeight] = useState(BENCH_PRESETS.Trail.height); // 35, 50, 70, 100mm shell height
 
   const [enableLabelSlot, setEnableLabelSlot] = useState(true);
-  const [labelWidth, setLabelWidth] = useState(30);
-  const [labelHeight, setLabelHeight] = useState(11);
+  const [labelWidth, setLabelWidth] = useState(60);
+  const [labelHeight, setLabelHeight] = useState(13);
   const [labelFont, setLabelFont] = useState('Inter');
   const [labels, setLabels] = useState({
-    tier_1_box_3: 'M3 Bolts',
-    tier_1_box_2: 'Hex Nuts',
-    tier_0_box_3: 'Nozzles'
+    tier_1_box_0: 'M3 BOLTS',
+    tier_1_box_1: 'HEX NUTS',
+    tier_0_box_0: 'WASHERS',
+    tier_0_box_1: 'HEAT INSERTS'
   });
 
+  // Per-drawer internal fused divider grid: { h: divRows (1-4), v: divCols (1-3) }
   const [drawerDividers, setDrawerDividers] = useState({});
-  const [batchH, setBatchH] = useState(1);
-  const [batchV, setBatchV] = useState(1);
+  const [batchH, setBatchH] = useState(3); // Default 3 rows front-to-back
+  const [batchV, setBatchV] = useState(1); // Default 1 col left-to-right
 
-  const [casingColorId, setCasingColorId] = useState('cocoa-brown');
-  const [drawerColorId, setDrawerColorId] = useState('matte-latte-brown');
+  // Bench V2 uses rugged PETG swatches + Latch/Handle accent color
+  const [casingColorId, setCasingColorId] = useState('petg-black');
+  const [drawerColorId, setDrawerColorId] = useState('petg-dark-beige');
+  const [benchLatchColorId, setBenchLatchColorId] = useState('petg-orange');
+  const [benchColorTab, setBenchColorTab] = useState('casing'); // 'casing' | 'drawer' | 'latch'
 
-  const [swingOpenAmount, setSwingOpenAmount] = useState(0);
+  const [swingOpenAmount, setSwingOpenAmount] = useState(0); // 0 to 1 horizontal slide-out
   const [openDrawersMap, setOpenDrawersMap] = useState({});
   const [explodedView, setExplodedView] = useState(false);
   const [xrayMode, setXrayMode] = useState(false);
   const [showDimensions, setShowDimensions] = useState(true);
+  const [showViewportHint, setShowViewportHint] = useState(true);
 
   // ==========================================
   // PRODUCT 2 STATE: THE CARGO MATRIX
@@ -905,18 +996,57 @@ export default function App() {
   const [cargoBoxColorId, setCargoBoxColorId] = useState('petg-dark-beige');
   const [cargoTextColorId, setCargoTextColorId] = useState('petg-black');
   const [cargoLatchColorId, setCargoLatchColorId] = useState('petg-orange'); // Add this line!
+  const [cargoColorTab, setCargoColorTab] = useState('box'); // 'box' | 'text' | 'latch'
   const [cargoText, setCargoText] = useState('FIELD KIT');
   const [cargoFont, setCargoFont] = useState('Impact');
   const [cargoBorder, setCargoBorder] = useState(true);
   const [foldAngle, setFoldAngle] = useState(35);
 
+  // ==========================================
+  // PRODUCT 4 STATE: THE ORBITAL MATRIX (V2.2)
+  // ==========================================
+  const [orbitalSize, setOrbitalSize] = useState(180); // 100 (Small) | 180 (Large Custom)
+  const [orbitalDepth, setOrbitalDepth] = useState(28); // 28 | 42 | 56 mm usable bin depth
+  const [orbitalDividers, setOrbitalDividers] = useState(1); // 1 (Open) | 2 (Split)
+  const [orbitalLidText, setOrbitalLidText] = useState('');
+  const [orbitalLidFont, setOrbitalLidFont] = useState('Impact');
+  const [orbitalPlateColorId, setOrbitalPlateColorId] = useState('petg-black');
+  const [orbitalTrayColorId, setOrbitalTrayColorId] = useState('petg-pine-green');
+  const [orbitalAccentColorId, setOrbitalAccentColorId] = useState('petg-orange');
+  const [orbitalColorTab, setOrbitalColorTab] = useState('plate'); // 'plate' | 'tray' | 'accent'
+  const [orbitalOpenAngle, setOrbitalOpenAngle] = useState(0); // 0..17 deg kinematic twist
+
+  const activeOrbitalPlateColor = useMemo(
+    () => BAMBU_PETG_COLORS.find((c) => c.id === orbitalPlateColorId) || BAMBU_PETG_COLORS[8],
+    [orbitalPlateColorId]
+  );
+  const activeOrbitalTrayColor = useMemo(
+    () => BAMBU_PETG_COLORS.find((c) => c.id === orbitalTrayColorId) || BAMBU_PETG_COLORS[12],
+    [orbitalTrayColorId]
+  );
+  const activeOrbitalAccentColor = useMemo(
+    () => BAMBU_PETG_COLORS.find((c) => c.id === orbitalAccentColorId) || BAMBU_PETG_COLORS[0],
+    [orbitalAccentColorId]
+  );
+  // Top (6) + Bot (8) + Clearances (0.7) + Floor (6.3) + Bin Depth = Depth + 21.0 mm
+  const orbitalTotalHeightMm = Number((orbitalDepth + 21.0).toFixed(1));
+  const orbitalTierName =
+    orbitalSize === 100
+      ? 'Trace'
+      : orbitalDepth === 56
+        ? 'Frontier'
+        : orbitalDepth === 42
+          ? 'Pursuit'
+          : 'Trail';
+
   // ---> PASTE HELPER & AUTO-UPDATING DESIGN CODE HOOK HERE <---
   const getActiveTierTag = useCallback(() => {
     if (activeTab === 'bench') return (sizePreset || 'CUSTOM').toUpperCase();
     if (activeTab === 'cargo') return (cargoPreset || 'CUSTOM').toUpperCase();
-    if (activeTab === 'ammo') return `${ammoTotalRounds}RD`;
+    if (activeTab === 'ammo') return `${(currentCalSpec?.category || 'AMMO').toUpperCase()}-${ammoTotalRounds}RD`;
+    if (activeTab === 'orbital') return orbitalTierName.toUpperCase();
     return 'CUSTOM';
-  }, [activeTab, sizePreset, cargoPreset, ammoTotalRounds]);
+  }, [activeTab, sizePreset, cargoPreset, currentCalSpec, ammoTotalRounds, orbitalTierName]);
 
   useEffect(() => {
     setDesignCode((prev) => {
@@ -939,10 +1069,11 @@ export default function App() {
     if (!p) return;
     setSizePreset(presetKey);
     setTiers(p.tiers);
-    setDrawersPerTier(p.drawersPerTier);
+    setDrawersPerTier(p.numDrawers);
     setWidth(p.width);
     setDepth(p.depth);
     setHeight(p.height);
+    if (p.lidStyle) setBenchLidStyle(p.lidStyle);
   }, []);
 
   const applyCargoPreset = useCallback((presetKey) => {
@@ -959,19 +1090,27 @@ export default function App() {
   // When entering Etsy Mode, snap any custom freeform dimensions back to the selected preset
   useEffect(() => {
     if (isEtsyMode) {
-      const bKey = BENCH_PRESETS[sizePreset] ? sizePreset : 'Trail';
-      applyBenchPreset(bKey);
+      if (sizePreset !== 'AddOn' && sizePreset !== 'LidOnly') {
+        const bKey = BENCH_PRESETS[sizePreset] ? sizePreset : 'Trail';
+        applyBenchPreset(bKey);
+      }
       const cKey = CARGO_PRESETS[cargoPreset] ? cargoPreset : 'Trail';
       applyCargoPreset(cKey);
 
-      // Snap Ammo Matrix cols/rows to the active preset without overriding the caliber
-      const targetCal = AMMO_CALIBERS[ammoCaliber] || AMMO_CALIBERS['22lr'];
+      // Respect lockedAmmoCategory (from /ammo?cal=... or Admin Etsy Simulator) & snap cols/rows to preset
+      const catDefaultId = { Rimfire: '22lr', Pistol: '9mm', Rifle: '308win', Shotgun: '12ga' };
+      let targetCal = AMMO_CALIBERS[ammoCaliber] || AMMO_CALIBERS['22lr'];
+      if (lockedAmmoCategory && targetCal.category !== lockedAmmoCategory) {
+        targetCal = AMMO_CALIBERS[catDefaultId[lockedAmmoCategory] || '22lr'];
+        setAmmoCaliber(targetCal.id);
+        setAmmoLidTitle(targetCal.short);
+      }
       const presets = getCaliberPresets(targetCal);
       const activeP = presets.find((p) => p.id === ammoPreset) || presets[0];
       setAmmoCols(activeP.cols);
       setAmmoRows(activeP.rows);
     }
-  }, [isEtsyMode, sizePreset, cargoPreset, ammoPreset, ammoCaliber, applyBenchPreset, applyCargoPreset]);
+  }, [isEtsyMode, lockedAmmoCategory, sizePreset, cargoPreset, ammoPreset, ammoCaliber, applyBenchPreset, applyCargoPreset]);
 
   const activeCargoBoxColor = useMemo(
     () => BAMBU_PETG_COLORS.find((c) => c.id === cargoBoxColorId) || BAMBU_PETG_COLORS[7],
@@ -987,42 +1126,33 @@ export default function App() {
   );
 
   const activeCasingColor = useMemo(
-    () => BAMBU_PLA_COLORS.find((c) => c.id === casingColorId) || BAMBU_PLA_COLORS[16],
+    () => BAMBU_PETG_COLORS.find((c) => c.id === casingColorId) || BAMBU_PETG_COLORS[8],
     [casingColorId]
   );
   const activeDrawerColor = useMemo(
-    () => BAMBU_PLA_COLORS.find((c) => c.id === drawerColorId) || BAMBU_PLA_COLORS[9],
+    () => BAMBU_PETG_COLORS.find((c) => c.id === drawerColorId) || BAMBU_PETG_COLORS[7],
     [drawerColorId]
   );
+  const activeBenchLatchColor = useMemo(
+    () => BAMBU_PETG_COLORS.find((c) => c.id === benchLatchColorId) || BAMBU_PETG_COLORS[0],
+    [benchLatchColorId]
+  );
 
-  const maxLabelHeight = useMemo(() => {
-    const raw = height <= 20 ? 6 + (height - 10) * 0.8 : height - 6;
-    return Math.max(6, Math.round(raw * 10) / 10);
-  }, [height]);
-
-  const maxLabelWidth = useMemo(() => {
-    if (width >= 58) return 60;
-    return Math.max(10, Math.round(60 - 2 * (58 - width)));
-  }, [width]);
-
-  useEffect(() => {
-    if (labelHeight > maxLabelHeight) setLabelHeight(maxLabelHeight);
-  }, [maxLabelHeight, labelHeight]);
-
-  useEffect(() => {
-    if (labelWidth > maxLabelWidth) setLabelWidth(maxLabelWidth);
-  }, [maxLabelWidth, labelWidth]);
-
-  // ---> PASTE DYNAMIC BENCH & CARGO CHARACTER LIMITS HERE <---
-  // 1. Bench Matrix: Calculate effective label plate width (mm) and allow ~1 char per 1.85mm
   const effectiveBenchLabelWidthMm = useMemo(() => {
-    const dW = width - 2.6 * 2 - 2.0; // Drawer outer width
-    return Math.min(labelWidth, maxLabelWidth, dW - 14);
-  }, [width, labelWidth, maxLabelWidth]);
+    const bayW = (width - 2.4 * (drawersPerTier + 1)) / drawersPerTier;
+    const faceW = bayW - 0.4;
+    return Math.min(80, faceW - 12);
+  }, [width, drawersPerTier]);
 
   const benchMaxLabelChars = useMemo(() => {
-    return Math.max(4, Math.min(22, Math.floor(effectiveBenchLabelWidthMm / 1.85)));
+    return Math.max(4, Math.min(18, Math.floor(effectiveBenchLabelWidthMm / 4.2)));
   }, [effectiveBenchLabelWidthMm]);
+
+  const singleTierHeightMm = height;
+  const totalStackedHeightMm = useMemo(() => {
+    return Number((tiers * height + (benchLidStyle === 0 ? 0 : 18)).toFixed(1));
+  }, [tiers, height, benchLidStyle]);
+  const isOverP1SLimit = Math.max(width, depth, height) > P1S_MAX_HEIGHT_MM;
 
   // Automatically trim any existing drawer labels if the box/label width is shrunk
   useEffect(() => {
@@ -1041,60 +1171,25 @@ export default function App() {
     });
   }, [benchMaxLabelChars]);
 
-  // 2. Cargo Matrix: Calculate inner frame width (mm) inside the border and scale character limit
+  // Cargo Matrix: Calculate inner frame width (mm) inside the border and scale character limit
   const cargoInnerFrameWidthMm = useMemo(() => {
-    // Border inset is 5mm + 2mm line width + 3mm breathing room on each side = 20mm total inset
     const totalInset = cargoBorder ? 20 : 12;
     return Math.max(20, cargoWidth - totalInset);
   }, [cargoWidth, cargoBorder]);
 
   const cargoMaxLidChars = useMemo(() => {
-    // Scales smoothly: Trace (80mm) -> 10 chars, Trail (120mm) -> 15 chars, Pursuit (160mm) -> 20 chars, Frontier (200mm) -> 24 chars
     return Math.max(6, Math.min(24, Math.floor(cargoInnerFrameWidthMm / 6.5)));
   }, [cargoInnerFrameWidthMm]);
 
-  // Automatically trim Cargo Lid Text if the user switches to a smaller box width
   useEffect(() => {
     if (cargoText && cargoText.length > cargoMaxLidChars) {
       setCargoText((prev) => prev.slice(0, cargoMaxLidChars));
     }
   }, [cargoMaxLidChars, cargoText]);
 
-  const singleTierHeightMm = useMemo(() => {
-    return Number(
-      (drawersPerTier * (height + TIER_CLEARANCE_PER_DRAWER_MM) + TIER_FRAME_BASE_TOP_MM).toFixed(1)
-    );
-  }, [drawersPerTier, height]);
-
-  const totalStackedHeightMm = useMemo(() => {
-    return Number((tiers * singleTierHeightMm - (tiers - 1) * 0.5).toFixed(1));
-  }, [tiers, singleTierHeightMm]);
-
-  const isOverP1SLimit = singleTierHeightMm > P1S_MAX_HEIGHT_MM;
-
-  const maxAllowedDrawersForCurrentHeight = useMemo(() => {
-    return Math.max(
-      1,
-      Math.min(
-        10,
-        Math.floor(
-          (P1S_MAX_HEIGHT_MM - TIER_FRAME_BASE_TOP_MM) /
-            (height + TIER_CLEARANCE_PER_DRAWER_MM)
-        )
-      )
-    );
-  }, [height]);
-
-  const maxAllowedHeightForCurrentDrawers = useMemo(() => {
-    const raw =
-      (P1S_MAX_HEIGHT_MM - TIER_FRAME_BASE_TOP_MM) / drawersPerTier -
-      TIER_CLEARANCE_PER_DRAWER_MM;
-    return Math.max(10, Math.min(30, Math.floor(raw * 10) / 10));
-  }, [drawersPerTier]);
-
   const getDividerForDrawer = useCallback(
     (t, b) => {
-      return drawerDividers[`tier_${t}_box_${b}`] || { h: 1, v: 1 };
+      return drawerDividers[`tier_${t}_box_${b}`] || { h: 3, v: 1 };
     },
     [drawerDividers]
   );
@@ -1102,7 +1197,7 @@ export default function App() {
   const setDividerForDrawer = (t, b, axis, count) => {
     const key = `tier_${t}_box_${b}`;
     setDrawerDividers((prev) => {
-      const current = prev[key] || { h: 1, v: 1 };
+      const current = prev[key] || { h: 3, v: 1 };
       return { ...prev, [key]: { ...current, [axis]: count } };
     });
     setOpenDrawersMap((prev) => ({ ...prev, [key]: true }));
@@ -1112,68 +1207,138 @@ export default function App() {
     setBatchH(hCount);
     setBatchV(vCount);
     const updated = {};
+    const openAll = {};
     for (let t = 0; t < tiers; t++) {
       for (let b = 0; b < drawersPerTier; b++) {
-        updated[`tier_${t}_box_${b}`] = { h: hCount, v: vCount };
+        const key = `tier_${t}_box_${b}`;
+        updated[key] = { h: hCount, v: vCount };
+        openAll[key] = true;
       }
     }
     setDrawerDividers(updated);
+    setOpenDrawersMap((prev) => ({ ...prev, ...openAll }));
   };
 
   const calculatePrice = () => {
     const totalDrawers = tiers * drawersPerTier;
     const ammoLidSubtitle = showAmmoRoundCount ? `${ammoTotalRounds} RDS` : '';
-    
-    if (activeTab === 'bench') {
-      // 1. In Etsy Mode, return the flat all-inclusive preset price ($36 / $56 / $69 / $99)
-      if (isEtsyMode && BENCH_PRESETS[sizePreset]?.etsyPrice) {
-        return BENCH_PRESETS[sizePreset].etsyPrice;
-      }
 
-      // 2. Competitive Direct Mode Dynamic Calculation
-      const baseFee = 13.50;
-      const tierCost = tiers * 3.50;
-      const volumeFactor = ((width * depth * height) / 25000) * 1.15;
-      const drawersCost = totalDrawers * (1.20 + volumeFactor * 0.175);
-      
+    if (activeTab === 'bench') {
+      // Spreadsheet-synced Bench Matrix V2 pricing engine
+      // Calibrated to 2.4mm shell walls (Trace 2-tier benchmark: 1002.93g / 23h53m)
+      const boxW = typeof width === 'number' ? width : 200;
+      const boxD = typeof depth === 'number' ? depth : 150;
+      const footprintScale = (boxW * boxD) / (200 * 150);
+      const heightScale = 0.45 + 0.55 * (height / 35);
+      const shellBayFactor = 1.0 + 0.08 * (drawersPerTier - 2);
+      const drawerBayFactor = 1.0 + 0.12 * (drawersPerTier - 2);
+
+      // 1. Estimated Filament (g) & Print Time (hrs) — handles Lid-Only (tiers === 0),
+      //    Add-On Tiers (benchLidStyle === 0), and Full Stacks automatically
+      const shellGrams = tiers * 210.0 * footprintScale * heightScale * shellBayFactor;
+      const shellHours = tiers * 4.30 * footprintScale * heightScale * shellBayFactor;
+
+      const lidGramsMap = { 0: 0, 1: 175.0, 2: 180.0, 3: 186.62 };
+      const lidHoursMap = { 0: 0, 1: 3.45, 2: 3.60, 3: 3.75 };
+      const lidGrams = (lidGramsMap[benchLidStyle] || 0) * footprintScale;
+      const lidHours = (lidHoursMap[benchLidStyle] || 0) * footprintScale;
+
+      const handleGrams = benchLidStyle === 3 ? 18.97 : 0;
+      const handleHours = benchLidStyle === 3 ? 0.98 : 0;
+
+      const drawerGrams = tiers * 170.0 * footprintScale * heightScale * drawerBayFactor;
+      const drawerHours = tiers * (8.733333 / 2) * footprintScale * heightScale * drawerBayFactor;
+
+      const totalLatches = (tiers + (benchLidStyle > 0 ? 1 : 0)) * 2;
+      const latchGrams = totalLatches * 3.80;
+      const latchHours = totalLatches * 0.22;
+
+      const activeLabelsCount = enableLabelSlot ? totalDrawers : 0;
+      const labelGrams = activeLabelsCount * 3.635;
+      const labelHours = activeLabelsCount * 0.125;
+
+      const totalGrams = shellGrams + lidGrams + handleGrams + drawerGrams + latchGrams + labelGrams;
+      const totalHours = shellHours + lidHours + handleHours + drawerHours + latchHours + labelHours;
+
+      // 2. Unit Cost (COGS) from Product Cost Breakdown spreadsheet rates
+      const filamentCost = (totalGrams / 1000) * 17.99; // Bambu Lab PETG ($17.99/kg)
+      const failureCost = filamentCost * 0.05;          // 5% failure rate
+      const hardwareCost = totalLatches * (1.00 / 6);   // $1.00 per 6 M3x30mm screws
+      const depreciationCost = totalHours * 0.35;       // $0.35/hr machine depreciation
+      const electricityCost = totalHours * 0.014;       // 200W * $0.07/kWh
+      const laborCost = totalHours * 0.50;              // $0.50/hr time & labor
+      const packagingCost = 2.50;                       // 12x9x6 box + bubble wrap + label
+
+      const totalCost =
+        filamentCost +
+        hardwareCost +
+        depreciationCost +
+        electricityCost +
+        failureCost +
+        laborCost +
+        packagingCost;
+
+      // 3. Extra custom divider walls (Direct mode)
       let dividersCost = 0;
       for (let t = 0; t < tiers; t++) {
         for (let b = 0; b < drawersPerTier; b++) {
           const div = getDividerForDrawer(t, b);
-          const extraWalls = Math.max(0, (div.h - 1) + (div.v - 1));
+          const extraWalls = Math.max(0, (div.h - 3) + (div.v - 1));
           dividersCost += extraWalls * 0.35;
         }
       }
 
-      return baseFee + tierCost + drawersCost + dividersCost;
+      // 4. Spreadsheet Retail Formulas: Online (3x + 2.8%/$0.90) & Etsy (+18%)
+      const online3x = (totalCost * 3 + 0.90) / (1 - 0.028);
+      const etsyPrice = online3x * 1.18;
+
+      return isEtsyMode
+        ? Number(etsyPrice.toFixed(2))
+        : Number((online3x + dividersCost).toFixed(2));
 
     } else if (activeTab === 'ammo') {
-      // 3. AMMO MATRIX TIERED PRICING MATRIX
-      const cat = currentCalSpec?.category || 'Rimfire';
-      const isBulk = ammoPreset === '250' || ammoTotalRounds >= 150;
-      const isWeekend = ammoPreset === '100' || (ammoTotalRounds >= 75 && ammoTotalRounds < 150);
-
-      // Define Etsy Retail Price Tables
-      const AMMO_PRICES = {
-        Rimfire: { standard: 46.00, weekend: 58.00, bulk: 74.00 },
-        Pistol:  { standard: 52.00, weekend: 67.00, bulk: 85.00 },
-        Rifle:   { standard: 57.00, weekend: 75.00, bulk: 114.00 },
-        Shotgun: { standard: 62.00, weekend: 82.00, bulk: 122.00 }
-      };
-
-      const tierMap = AMMO_PRICES[cat] || AMMO_PRICES.Rimfire;
-      const retailPrice = isBulk ? tierMap.bulk : isWeekend ? tierMap.weekend : tierMap.standard;
-
-      if (isEtsyMode) {
-        return retailPrice;
+      // 3. AMMO MATRIX PRICING
+      // Direct Mode: Live per-caliber dynamic COGS pricing (3x formula)
+      if (!isEtsyMode) {
+        return ammoCostMetrics.directPrice;
       }
 
-      // Direct Mode / In-Person Sale Discount (15% off retail — saves marketplace fees while protecting margins)
-      const directPrice = retailPrice * 0.85;
-      return Number(directPrice.toFixed(2));
+      // Etsy Mode: Flat Category x Tier listing prices synced 1-to-1 with Etsy variations
+      const cat = currentCalSpec?.category || 'Rimfire';
+      const bulkThreshold = cat === 'Shotgun' ? 56 : cat === 'Rifle' ? 75 : 150;
+      const weekendThreshold = cat === 'Shotgun' ? 36 : cat === 'Rifle' ? 35 : 75;
+
+      const isBulk =
+        ammoPreset === '250' ||
+        (ammoPreset === 'custom' && ammoTotalRounds >= bulkThreshold);
+      const isWeekend =
+        !isBulk &&
+        (ammoPreset === '100' ||
+          (ammoPreset === 'custom' && ammoTotalRounds >= weekendThreshold));
+
+      const AMMO_ETSY_PRICES = {
+        Rimfire: { standard: 40.00, weekend: 53.00, bulk: 96.00 },
+        Pistol: { standard: 73.00, weekend: 109.00, bulk: 167.00 },
+        Rifle: { standard: 66.00, weekend: 109.00, bulk: 168.00 },
+        Shotgun: { standard: 116.00, weekend: 183.00, bulk: 225.00 },
+      };
+
+      const tierMap = AMMO_ETSY_PRICES[cat] || AMMO_ETSY_PRICES.Rimfire;
+      return isBulk ? tierMap.bulk : isWeekend ? tierMap.weekend : tierMap.standard;
+
+    } else if (activeTab === 'orbital') {
+      // 4. ORBITAL MATRIX PRICING (Synced to Product Cost Breakdown + $1.00 Silicone Feet)
+      const baseDirect = orbitalSize === 100 ? 36.80 : 69.23;
+      const depthAdd = orbitalSize === 100 ? 0 : orbitalDepth === 56 ? 17.23 : orbitalDepth === 42 ? 8.61 : 0;
+      const divAdd = orbitalSize > 100 && orbitalDividers > 1 ? 3.0 : 0;
+      const textAdd = orbitalLidText.trim() !== '' ? 3.0 : 0;
+      const directPrice = baseDirect + depthAdd + divAdd + textAdd;
+      return isEtsyMode
+        ? Number((directPrice * 1.18).toFixed(2))
+        : Number(directPrice.toFixed(2));
 
     } else {
-      // 4. CARGO MATRIX CALCULATOR (Supports Etsy Presets + Custom Dimensions)
+      // 4. CARGO MATRIX CALCULATOR (Etsy Presets + Custom Dimensions)
       if (isEtsyMode && CARGO_PRESETS[cargoPreset]?.etsyPrice) {
         return CARGO_PRESETS[cargoPreset].etsyPrice;
       }
@@ -1181,7 +1346,11 @@ export default function App() {
       const vol = (cargoWidth * cargoLength * (cargoHeight * 2)) / 50000;
       const compExtra = (cargoCompX * cargoCompY - 1) * 0.25;
       const textExtra = cargoText.trim() !== '' ? 2.0 : 0;
-      return basePrice + vol * 1.4 + compExtra + textExtra;
+      const directPrice = basePrice + vol * 1.4 + compExtra + textExtra;
+
+      return isEtsyMode
+        ? Number((directPrice * 1.18).toFixed(2))
+        : Number(directPrice.toFixed(2));
     }
   };
   const generateAmmoMatrixScad = (exportMode = scadExportMode) => {
@@ -1221,7 +1390,7 @@ export default function App() {
     const magDepth = 2.15; // 2mm magnet + 0.15mm glue tolerance
 
     return `// ============================================================================
-// FIELDMATRIX 3D - AMMO MATRIX (FULL MULTI-PART PRODUCTION ASSEMBLY)
+// FIELD MATRIX 3D - AMMO MATRIX (FULL MULTI-PART PRODUCTION ASSEMBLY)
 // Design Code : ${designCode}
 // Caliber     : ${cal.name} (${cal.short}) - OAL: ${oal}mm
 // Capacity    : ${totalRounds} Rounds (${cols} Cols x ${rows} Rows)
@@ -1526,30 +1695,17 @@ module base_shell() {
                 }
             }
         }
-        // --- ANTI-SLIP FOOT POCKETS ---
-          // 10.5mm diameter, 0.6mm deep (Bridged support-free on layer 4!)
-          foot_inset_x = shell_w / 2 - 14;
-          foot_inset_y = shell_d / 2 - 14;
-          for (fx = [-foot_inset_x, foot_inset_x]) {
-              for (fy = [-foot_inset_y, foot_inset_y]) {
-                  translate([fx, fy, -0.1])
-                      cylinder(d = 10.5, h = 0.7, center = false);
-              }
-          }
     } // Closes difference()
 } // Closes module base_shell()
 
 // --- 4. VAULT LID & FLUSH MULTI-COLOR INLAY ---
 module lid_inlay_2d() {
-    // Bound the width and depth so it never hits the stacking dimples
-    bw = min(shell_w * 0.78, shell_w - 46); 
-    bd = min(shell_d * 0.58, shell_d - 46);
-    
+    bw = shell_w * 0.78;
+    bd = shell_d * 0.58;
     // Scale title font size by both frame height/width AND character length so it never hits the border!
     char_count = max(4, len(lid_title));
     title_sz = min(bw * 0.16, bd * 0.26, ((bw - 12.0) / char_count) * 1.32);
     sub_sz = min(bw * 0.09, bd * 0.14);
-    
     if (enable_lid_border) {
         difference() {
             square([bw, bd], center = true);
@@ -1663,14 +1819,10 @@ module vault_lid() {
 
             // M3 Front Latch Pin Bores in Lid (Outer ear 3.3mm, Inner ear 2.85mm self-tapping for M3x20mm)
             for (lx = (num_latches == 2 ? [-shell_w * 0.23, shell_w * 0.23] : [0])) {
-                clearance_off = (lx < 0) ? -5.0 : 5.0;
-                thread_off    = (lx < 0) ?  5.0 : -5.0;
-                
-                translate([lx + clearance_off, shell_d / 2 + 4.2, 6.0])
+                translate([lx - 5.0, shell_d / 2 + 4.2, 6.0])
                 rotate([0, 90, 0])
                     cylinder(d = 3.3, h = 16.0, center = true);
-                    
-                translate([lx + thread_off, shell_d / 2 + 4.2, 6.0])
+                translate([lx + 5.0, shell_d / 2 + 4.2, 6.0])
                 rotate([0, 90, 0])
                     cylinder(d = 2.85, h = 16.0, center = true);
             }
@@ -1696,18 +1848,6 @@ module vault_lid() {
             translate([0, 0, lid_z - 0.8])
             linear_extrude(height = 1.0)
                 lid_inlay_2d();
-
-            // --- STACKING DIMPLES (45-DEG SELF-CLOSING CONE) ---
-            // 10.6mm wide at lid surface, tapering at 45-deg down to a 1.6mm point (2.25mm deep).
-            // Zero flat ceiling = zero bridging strings, and renders cleanly in F5!
-            foot_inset_x = shell_w / 2 - 14;
-            foot_inset_y = shell_d / 2 - 14;
-            for (fx = [-foot_inset_x, foot_inset_x]) {
-                for (fy = [-foot_inset_y, foot_inset_y]) {
-                    translate([fx, fy, lid_z - 2.25])
-                        cylinder(d1 = 1.6, d2 = 10.8, h = 2.3, center = false);
-                }
-            }
         }
     }
 }
@@ -1851,86 +1991,191 @@ if (export_part == "full") {
 `;
   };
   const generateSpecSheet = () => {
+    const isFr = lang === 'fr';
+    const cName = (col) => colorName(col);
     let spec = `====================================================\n`;
-    spec += `    FIELDMATRIX 3D - PRINT & SHIP SPECIFICATION\n`;
+    spec += isFr
+      ? `    FIELD MATRIX 3D - FICHE DE CONFIGURATION\n`
+      : `    FIELD MATRIX 3D - PRINT & SHIP SPECIFICATION\n`;
     spec += `====================================================\n`;
-    spec += `Design Code  : ${designCode || 'UNSAVED'}\n`;
-    spec += `Order Channel: ${isEtsyMode ? 'ETSY PRESET ORDER' : 'DIRECT CUSTOM ORDER (SQUARE)'}\n`;
-    spec += `Product Line : ${currentProductMeta.name} (${currentProductMeta.subtitle})\n`;
+    spec += isFr
+      ? `Code de config. : ${designCode || 'NON ENREGISTRÉ'}\n`
+      : `Design Code  : ${designCode || 'UNSAVED'}\n`;
+    spec += isFr
+      ? `Canal commande  : ${isEtsyMode ? 'COMMANDE ETSY (FORMAT PRÉDÉFINI)' : 'COMMANDE DIRECTE SUR MESURE (SQUARE)'}\n`
+      : `Order Channel: ${isEtsyMode ? 'ETSY PRESET ORDER' : 'DIRECT CUSTOM ORDER (SQUARE)'}\n`;
+    spec += isFr
+      ? `Gamme produit   : ${currentProductMeta.name}\n`
+      : `Product Line : ${currentProductMeta.name} (${currentProductMeta.subtitle})\n`;
+
     if (isEtsyMode) {
       const etsyOptLabel =
         activeTab === 'bench'
-          ? `${sizePreset} (${tiers}T x ${drawersPerTier}D)`
+          ? `${sizePreset} (${tiers}${isFr ? 'É' : 'T'} x ${drawersPerTier}${isFr ? 'T' : 'D'})`
           : activeTab === 'ammo'
-          ? `${ammoTotalRounds} Rounds (${clampedAmmoCols}x${clampedAmmoRows} ${currentCalSpec.short})`
-          : `${cargoPreset} (${cargoWidth}x${cargoLength}x${cargoHeight * 2}mm)`;
-      spec += `Etsy Option  : ${etsyOptLabel}\n\n`;
+            ? `${ammoTotalRounds} ${isFr ? 'munitions' : 'Rounds'} (${clampedAmmoCols}x${clampedAmmoRows} ${currentCalSpec.short})`
+            : activeTab === 'orbital'
+              ? `${orbitalTierName} (${orbitalSize}x${orbitalSize}x${orbitalTotalHeightMm}mm)`
+              : `${cargoPreset} (${cargoWidth}x${cargoLength}x${cargoHeight * 2}mm)`;
+      spec += isFr ? `Option Etsy     : ${etsyOptLabel}\n\n` : `Etsy Option  : ${etsyOptLabel}\n\n`;
     } else {
-      spec += `Est. Price   : $${calculatePrice().toFixed(2)}\n\n`;
+      spec += isFr
+        ? `Prix estimé     : ${calculatePrice().toFixed(2)} $\n\n`
+        : `Est. Price   : $${calculatePrice().toFixed(2)}\n\n`;
     }
 
     if (activeTab === 'ammo') {
-      const getPetgName = (hex) => BAMBU_PETG_COLORS.find((c) => c.hex === hex)?.name || hex;
-      const magCount = Math.max(ammoShellX, ammoShellY) >= 150 ? 12 : 8; // <-- ADD THIS LINE
+      const magCount = Math.max(ammoShellX, ammoShellY) >= 150 ? 12 : 8;
 
-      spec += `[ 1. PRINT & SHIP SPECIFICATIONS — BALLISTIC VAULT ]\n`;
-      spec += `- Caliber           : ${currentCalSpec.name} (${currentCalSpec.short})\n`;
-      spec += `- Capacity          : ${ammoTotalRounds} Rounds (${clampedAmmoCols} Cols x ${clampedAmmoRows} Rows)\n`;
-      spec += `- Exterior Shell    : ${ammoShellX} x ${ammoShellY} x ${ammoShellZ} mm\n`;
-      spec += `- Standing Tray     : ${ammoTrayX} x ${ammoTrayY} x ${ammoTrayZ} mm\n`;
-      spec += `- Bore & Pitch      : Ø${currentCalSpec.holeDia} mm Hole / ${currentCalSpec.pitch} mm Pitch\n`;
-      spec += `- Hardware BOM      : 4x M3x20mm SHCS, 4x M3 Hex Nuts, ${magCount}x (${activeMagnetDia}x2mm) Magnets\n`;
-      spec += `- Base / Lid Color  : ${activeAmmoBaseColor.name} (${activeAmmoBaseColor.hex}) / ${activeAmmoLidColor.name} (${activeAmmoLidColor.hex})\n`;
-      spec += `- Tray / Accent     : ${activeAmmoTrayColor.name} (${activeAmmoTrayColor.hex}) / ${activeAmmoLatchColor.name} (${activeAmmoLatchColor.hex})\n`;
-      spec += `- Lid Inlay Text    : "${ammoLidTitle}"${showAmmoRoundCount ? ` / "${ammoTotalRounds} RDS"` : ' (Round Count Off)'}\n`;
-    } else if (activeTab === 'bench') {
-      spec += `[ 1. GEOMETRY & CONFIGURATION ]\n`;
-      spec += `- Preset Tier        : ${sizePreset}\n`;
-      spec += `- Number of Tiers    : ${tiers}\n`;
-      spec += `- Drawers per Tier   : ${drawersPerTier} (${tiers * drawersPerTier} Total Drawers)\n`;
-      spec += `- Single Tier Height : ${singleTierHeightMm} mm (Max 250.0 mm Solid Pivot Rod)\n`;
-      spec += `- Total Stack Height : ${totalStackedHeightMm} mm\n`;
-      spec += `- Opening Pivot Side : ${opening} Hinge Rod\n`;
-      spec += `- Finger Pull Handle : ${handlePos} Curved Corner Notch\n`;
-      spec += `- Outer Width        : ${width} mm\n`;
-      spec += `- Outer Depth        : ${depth} mm\n`;
-      spec += `- Drawer Height      : ${height.toFixed(1)} mm\n\n`;
-
-      spec += `[ 2. COLORS (20 BAMBU LAB PLA SWATCHES) ]\n`;
-      spec += `- Outer Casing & Rod : ${activeCasingColor.name} (${activeCasingColor.hex})\n`;
-      spec += `- Drawers & Dividers : ${activeDrawerColor.name} (${activeDrawerColor.hex})\n\n`;
-
-      spec += `[ 3. LABEL SLOT SETTINGS ]\n`;
-      spec += `- Enable Label Slot  : ${enableLabelSlot ? 'YES' : 'NO'}\n`;
-      if (enableLabelSlot) {
-        spec += `- Label Slot Width   : ${labelWidth} mm\n`;
-        spec += `- Label Slot Height  : ${labelHeight} mm\n`;
-        spec += `- Font Family        : ${labelFont}\n`;
+      if (isFr) {
+        spec += `[ 1. SPÉCIFICATIONS — AMMO MATRIX ]\n`;
+        spec += `- Calibre             : ${currentCalSpec.name} (${currentCalSpec.short})\n`;
+        spec += `- Capacité            : ${ammoTotalRounds} munitions (${clampedAmmoCols} col. x ${clampedAmmoRows} rang.)\n`;
+        spec += `- Boîtier extérieur   : ${ammoShellX} x ${ammoShellY} x ${ammoShellZ} mm\n`;
+        spec += `- Plateau amovible    : ${ammoTrayX} x ${ammoTrayY} x ${ammoTrayZ} mm\n`;
+        spec += `- Alésage / Pas       : Ø${currentCalSpec.holeDia} mm / pas ${currentCalSpec.pitch} mm\n`;
+        spec += `- Quincaillerie       : 4x vis M3x20mm, 4x écrous M3, ${magCount}x aimants (${activeMagnetDia}x2mm)\n`;
+        spec += `- Base / Couvercle    : ${cName(activeAmmoBaseColor)} (${activeAmmoBaseColor.hex}) / ${cName(activeAmmoLidColor)} (${activeAmmoLidColor.hex})\n`;
+        spec += `- Plateau / Accents   : ${cName(activeAmmoTrayColor)} (${activeAmmoTrayColor.hex}) / ${cName(activeAmmoLatchColor)} (${activeAmmoLatchColor.hex})\n`;
+        spec += `- Texte couvercle     : "${ammoLidTitle}"${showAmmoRoundCount ? ` / "${ammoTotalRounds} RDS"` : ' (Compteur masqué)'}\n`;
+      } else {
+        spec += `[ 1. PRINT & SHIP SPECIFICATIONS — BALLISTIC VAULT ]\n`;
+        spec += `- Caliber           : ${currentCalSpec.name} (${currentCalSpec.short})\n`;
+        spec += `- Capacity          : ${ammoTotalRounds} Rounds (${clampedAmmoCols} Cols x ${clampedAmmoRows} Rows)\n`;
+        spec += `- Exterior Shell    : ${ammoShellX} x ${ammoShellY} x ${ammoShellZ} mm\n`;
+        spec += `- Standing Tray     : ${ammoTrayX} x ${ammoTrayY} x ${ammoTrayZ} mm\n`;
+        spec += `- Bore & Pitch      : Ø${currentCalSpec.holeDia} mm Hole / ${currentCalSpec.pitch} mm Pitch\n`;
+        spec += `- Hardware BOM      : 4x M3x20mm SHCS, 4x M3 Hex Nuts, ${magCount}x (${activeMagnetDia}x2mm) Magnets\n`;
+        spec += `- Base / Lid Color  : ${activeAmmoBaseColor.name} (${activeAmmoBaseColor.hex}) / ${activeAmmoLidColor.name} (${activeAmmoLidColor.hex})\n`;
+        spec += `- Tray / Accent     : ${activeAmmoTrayColor.name} (${activeAmmoTrayColor.hex}) / ${activeAmmoLatchColor.name} (${activeAmmoLatchColor.hex})\n`;
+        spec += `- Lid Inlay Text    : "${ammoLidTitle}"${showAmmoRoundCount ? ` / "${ammoTotalRounds} RDS"` : ' (Round Count Off)'}\n`;
       }
-      spec += `\n[ 4. PER-DRAWER DIVIDERS (H x V) & CUSTOM LABELS ]\n`;
-      for (let t = tiers - 1; t >= 0; t--) {
-        spec += `--- Tier ${t + 1} ---\n`;
-        for (let b = drawersPerTier - 1; b >= 0; b--) {
-          const lbl = (labels[`tier_${t}_box_${b}`] || '').trim() || '(No Label)';
-          const div = getDividerForDrawer(t, b);
-          spec += `  Drawer ${b + 1}: Sections [${div.h}H x ${div.v}V] | Label: "${lbl}"\n`;
+    } else if (activeTab === 'bench') {
+      const lidNames = isFr
+        ? {
+          0: '0. Aucun (Étages d\'extension seulement)',
+          1: '1. Plan de travail empilable (18 mm)',
+          2: '2. Plateau organiseur 4 bacs (18 mm)',
+          3: '3. Poignée de transport tactique (18 mm)'
+        }
+        : {
+          0: '0. None (Expansion Add-On Tiers Only)',
+          1: '1. Stackable Worktop (18mm)',
+          2: '2. 4-Bin Organizer Tray (18mm)',
+          3: '3. Tactical Carry Handle (18mm)'
+        };
+      const totalLatches = (tiers + (benchLidStyle === 0 ? 0 : 1)) * 2;
+      const totalM3Bolts = totalLatches + (benchLidStyle === 3 ? 2 : 0);
+
+      if (isFr) {
+        spec += `[ 1. ARCHITECTURE & DIMENSIONS BENCH MATRIX V2 ]\n`;
+        spec += `- Format prédéfini    : ${sizePreset}\n`;
+        spec += `- Style de couvercle  : ${lidNames[benchLidStyle] || 'Style ' + benchLidStyle}\n`;
+        spec += `- Étages empilés      : ${tiers} ${tiers === 1 ? 'étage' : 'étages'} x ${height} mm (Hauteur totale : ${totalStackedHeightMm} mm)\n`;
+        spec += `- Tiroirs par étage   : ${drawersPerTier} colonnes (${tiers * drawersPerTier} tiroirs au total)\n`;
+        spec += `- Empreinte au sol    : ${width} mm (L) x ${depth} mm (P)\n`;
+        spec += `- Quincaillerie       : ${totalM3Bolts}x vis M3x30mm (${totalLatches} loquets à came${benchLidStyle === 3 ? ' + 2 pivots de poignée' : ''})\n\n`;
+
+        spec += `[ 2. COULEURS (BAMBU LAB PETG) ]\n`;
+        spec += `- Boîtiers & Couvercle: ${cName(activeCasingColor)} (${activeCasingColor.hex})\n`;
+        spec += `- Tiroirs             : ${cName(activeDrawerColor)} (${activeDrawerColor.hex})\n`;
+        spec += `- Loquets & Accents   : ${cName(activeBenchLatchColor)} (${activeBenchLatchColor.hex})\n\n`;
+
+        spec += `[ 3. GRILLES INTERNES (RANG. x COL.) & ÉTIQUETTES ]\n`;
+        for (let tierIdx = tiers - 1; tierIdx >= 0; tierIdx--) {
+          spec += `--- Étage ${tierIdx + 1} ---\n`;
+          for (let b = 0; b < drawersPerTier; b++) {
+            const lbl = (labels[`tier_${tierIdx}_box_${b}`] || '').trim() || '(Sans étiquette)';
+            const div = getDividerForDrawer(tierIdx, b);
+            spec += `  Tiroir ${b + 1} : Grille [${div.h} rang. x ${div.v} col.] | Étiquette : "${lbl}"\n`;
+          }
+        }
+      } else {
+        spec += `[ 1. BENCH MATRIX V2 GEOMETRY & ARCHITECTURE ]\n`;
+        spec += `- Preset Tier        : ${sizePreset}\n`;
+        spec += `- Top Lid Style      : ${lidNames[benchLidStyle] || 'Style ' + benchLidStyle} (18mm Height)\n`;
+        spec += `- Stacked Shells     : ${tiers} Tiers x ${height}mm (${totalStackedHeightMm}mm Total Stack Height)\n`;
+        spec += `- Bays per Tier      : ${drawersPerTier} Columns (${tiers * drawersPerTier} Total V-Rail Drawers)\n`;
+        spec += `- Footprint          : ${width}mm (W) x ${depth}mm (D)\n`;
+        spec += `- Hardware BOM       : ${totalM3Bolts}x M3x30mm Self-Tapping Screws (${totalLatches} Cam-Latches${benchLidStyle === 3 ? ' + 2 Handle Pivots' : ''})\n\n`;
+
+        spec += `[ 2. COLORS (BAMBU LAB PETG SWATCHES) ]\n`;
+        spec += `- Shells & Top Lid   : ${activeCasingColor.name} (${activeCasingColor.hex})\n`;
+        spec += `- V-Rail Drawers     : ${activeDrawerColor.name} (${activeDrawerColor.hex})\n`;
+        spec += `- Latches & Accents  : ${activeBenchLatchColor.name} (${activeBenchLatchColor.hex})\n\n`;
+
+        spec += `[ 3. PER-DRAWER FUSED GRIDS (ROWS x COLS) & U-TRACK LABELS ]\n`;
+        for (let tierIdx = tiers - 1; tierIdx >= 0; tierIdx--) {
+          spec += `--- Tier ${tierIdx + 1} ---\n`;
+          for (let b = 0; b < drawersPerTier; b++) {
+            const lbl = (labels[`tier_${tierIdx}_box_${b}`] || '').trim() || '(No Label)';
+            const div = getDividerForDrawer(tierIdx, b);
+            spec += `  Bay ${b + 1}: Grid [${div.h} Rows x ${div.v} Cols] | Label: "${lbl}"\n`;
+          }
         }
       }
-    } else {
-      spec += `[ 1. CARGO MATRIX DIMENSIONS & GRID ]\n`;
-      spec += `- Preset Size        : ${cargoPreset}\n`;
-      spec += `- Box Width (X)      : ${cargoWidth} mm\n`;
-      spec += `- Box Length (Y)     : ${cargoLength} mm\n`;
-      spec += `- Half Height (Z)    : ${cargoHeight} mm (${cargoHeight * 2} mm Closed Total)\n`;
-      spec += `- Compartment Grid   : ${cargoCompX} Columns (X) x ${cargoCompY} Rows (Y) (${cargoCompX * cargoCompY} Compartments)\n\n`;
 
-      spec += `[ 2. FILAMENT COLORS & LID INLAY ]\n`;
-      spec += `- Box Body & Hinges  : ${activeCargoBoxColor.name} (${activeCargoBoxColor.hex})\n`;
-      spec += `- Lid Text & Border  : ${activeCargoTextColor.name} (${activeCargoTextColor.hex})\n`;
-      spec += `- Cam Latches        : ${activeCargoLatchColor.name} (${activeCargoLatchColor.hex})\n`;
-      spec += `- Custom Lid Text    : "${cargoText.trim() || '(None)'}"\n`;
-      spec += `- Lid Font Style     : ${cargoFont}\n`;
-      spec += `- Lid Border Inlay   : ${cargoBorder ? 'YES (Flush Inlay Frame)' : 'NO'}\n`;
+    } else if (activeTab === 'orbital') {
+      if (isFr) {
+        const divLabel = orbitalDividers >= 2 ? 'Divisé (2 bacs)' : 'Ouvert (1 bac)';
+        spec += `[ 1. SPÉCIFICATIONS ORBITAL MATRIX V2.2 ]\n`;
+        spec += `- Format              : ${orbitalTierName} (${orbitalSize}x${orbitalSize} mm | Bac ${orbitalDepth} mm)\n`;
+        spec += `- Dimensions totales  : ${orbitalSize} x ${orbitalSize} x ${orbitalTotalHeightMm} mm\n`;
+        spec += `- Profondeur utile    : ${orbitalDepth} mm par plateau (4 plateaux pivotants)\n`;
+        spec += `- Séparateurs internes: ${divLabel}\n`;
+        spec += `- Patins en silicone  : 4x patins 10x3 mm\n\n`;
+        spec += `[ 2. COULEURS (BAMBU LAB PETG) & TEXTE ]\n`;
+        spec += `- Plaques haut & bas  : ${cName(activeOrbitalPlateColor)} (${activeOrbitalPlateColor.hex})\n`;
+        spec += `- 4 Plateaux pivotants: ${cName(activeOrbitalTrayColor)} (${activeOrbitalTrayColor.hex})\n`;
+        spec += `- Bouton & Inlay      : ${cName(activeOrbitalAccentColor)} (${activeOrbitalAccentColor.hex})\n`;
+        spec += `- Texte couvercle     : "${orbitalLidText.trim() || '(Aucun)'}" (${orbitalLidFont})\n`;
+      } else {
+        const divLabel = orbitalDividers >= 2 ? 'Split (2-Bin)' : 'Open (1-Bin)';
+        spec += `[ 1. ORBITAL MATRIX V2.2 SPECIFICATIONS ]\n`;
+        spec += `- Size Tier         : ${orbitalTierName} (${orbitalSize}x${orbitalSize}mm | ${orbitalDepth}mm Bin Depth)\n`;
+        spec += `- Assembled Size    : ${orbitalSize} x ${orbitalSize} x ${orbitalTotalHeightMm} mm\n`;
+        spec += `- Usable Bin Depth  : ${orbitalDepth} mm per tray (4 swing-out trays)\n`;
+        spec += `- Internal Dividers : ${divLabel}\n`;
+        spec += `- Silicone Pads     : 4x 10x3mm Pads (10.4x1.0mm dimples)\n\n`;
+        spec += `[ 2. COLORS (BAMBU LAB PETG) & LID INLAY ]\n`;
+        spec += `- Top & Base Plates : ${activeOrbitalPlateColor.name} (${activeOrbitalPlateColor.hex})\n`;
+        spec += `- Swing-Out Trays   : ${activeOrbitalTrayColor.name} (${activeOrbitalTrayColor.hex})\n`;
+        spec += `- Knurled Knob/Clip : ${activeOrbitalAccentColor.name} (${activeOrbitalAccentColor.hex})\n`;
+        spec += `- Custom Lid Text   : "${orbitalLidText.trim() || '(None)'}" (${orbitalLidFont})\n`;
+      }
+
+    } else {
+      if (isFr) {
+        spec += `[ 1. DIMENSIONS & GRILLE CARGO MATRIX ]\n`;
+        spec += `- Format prédéfini    : ${cargoPreset}\n`;
+        spec += `- Largeur (X)         : ${cargoWidth} mm\n`;
+        spec += `- Profondeur (Y)      : ${cargoLength} mm\n`;
+        spec += `- Hauteur totale (Z)  : ${cargoHeight * 2} mm (Couvercle 12 mm, Base ${cargoHeight * 2 - 12} mm)\n`;
+        spec += `- Compartiments       : ${cargoCompX} colonnes (X) x ${cargoCompY} rangées (Y) (${cargoCompX * cargoCompY} compartiments)\n\n`;
+
+        spec += `[ 2. COULEURS (BAMBU LAB PETG) & TEXTE ]\n`;
+        spec += `- Boîtier & Charnières: ${cName(activeCargoBoxColor)} (${activeCargoBoxColor.hex})\n`;
+        spec += `- Texte & Cadre       : ${cName(activeCargoTextColor)} (${activeCargoTextColor.hex})\n`;
+        spec += `- Loquets à came      : ${cName(activeCargoLatchColor)} (${activeCargoLatchColor.hex})\n`;
+        spec += `- Texte couvercle     : "${cargoText.trim() || '(Aucun)'}"\n`;
+        spec += `- Police              : ${cargoFont}\n`;
+        spec += `- Cadre incrusté      : ${cargoBorder ? 'OUI (Cadre affleurant)' : 'NON'}\n`;
+      } else {
+        spec += `[ 1. CARGO MATRIX DIMENSIONS & GRID ]\n`;
+        spec += `- Preset Size        : ${cargoPreset}\n`;
+        spec += `- Box Width (X)      : ${cargoWidth} mm\n`;
+        spec += `- Box Length (Y)     : ${cargoLength} mm\n`;
+        spec += `- Half Height (Z)    : ${cargoHeight} mm (${cargoHeight * 2} mm Closed Total)\n`;
+        spec += `- Compartment Grid   : ${cargoCompX} Columns (X) x ${cargoCompY} Rows (Y) (${cargoCompX * cargoCompY} Compartments)\n\n`;
+
+        spec += `[ 2. FILAMENT COLORS & LID INLAY ]\n`;
+        spec += `- Box Body & Hinges  : ${activeCargoBoxColor.name} (${activeCargoBoxColor.hex})\n`;
+        spec += `- Lid Text & Border  : ${activeCargoTextColor.name} (${activeCargoTextColor.hex})\n`;
+        spec += `- Cam Latches        : ${activeCargoLatchColor.name} (${activeCargoLatchColor.hex})\n`;
+        spec += `- Custom Lid Text    : "${cargoText.trim() || '(None)'}"\n`;
+        spec += `- Lid Font Style     : ${cargoFont}\n`;
+        spec += `- Lid Border Inlay   : ${cargoBorder ? 'YES (Flush Inlay Frame)' : 'NO'}\n`;
+      }
     }
     return spec;
   };
@@ -1958,7 +2203,7 @@ if (export_part == "full") {
     const numLatches = cargoWidth >= 130 ? 2 : 1;
 
     return `// =========================================================================
-// FIELDMATRIX 3D - THE CARGO MATRIX (TACTICAL BOLTED ASSEMBLY)
+// FIELD MATRIX 3D - THE CARGO MATRIX (TACTICAL BOLTED ASSEMBLY)
 // Design Code : ${designCode || 'CUSTOM'}
 // Preset Tier : ${cargoPreset}
 // Dimensions  : ${cargoWidth}mm (W) x ${cargoLength}mm (L) x ${totalZ}mm (Total H)
@@ -2098,17 +2343,6 @@ module base_shell() {
             rotate([0, 90, 0])
                 cylinder(d = 2.85, h = 8.0, center = true);
         }
-
-        // --- ANTI-SLIP FOOT POCKETS ---
-        // 10.5mm diameter, 0.6mm deep (Bridged support-free on layer 4!)
-        foot_inset_x = shell_w / 2 - 14;
-        foot_inset_y = shell_d / 2 - 14;
-        for (fx = [-foot_inset_x, foot_inset_x]) {
-            for (fy = [-foot_inset_y, foot_inset_y]) {
-                translate([fx, fy, -0.1])
-                    cylinder(d = 10.5, h = 0.7, center = false);
-            }
-        }
     }
 }
 
@@ -2121,8 +2355,8 @@ module chamfered_rect_2d(w, l, c) {
 }
 
 module lid_inlay_2d() {
-    bw = shell_w - 46; // Shrunk to completely clear the stacking dimples
-    bl = shell_d - 46;
+    bw = shell_w - 24;
+    bl = shell_d - 24;
     max_chars = max(4, len(box_text_1), len(box_text_2));
     
     // Scale text dynamically to fit frame
@@ -2213,13 +2447,9 @@ module vault_lid() {
 
             // Bores & Cutouts
             for (lx = (num_latches == 2 ? [-shell_w * 0.23, shell_w * 0.23] : [0])) {
-                clearance_off = (lx < 0) ? -5.0 : 5.0;
-                thread_off    = (lx < 0) ?  5.0 : -5.0;
-                
-                translate([lx + clearance_off, shell_d / 2 + 4.2, 6.0])
+                translate([lx - 5.0, shell_d / 2 + 4.2, 6.0])
                 rotate([0, 90, 0]) cylinder(d = 3.3, h = 16.0, center = true);
-                
-                translate([lx + thread_off, shell_d / 2 + 4.2, 6.0])
+                translate([lx + 5.0, shell_d / 2 + 4.2, 6.0])
                 rotate([0, 90, 0]) cylinder(d = 2.85, h = 16.0, center = true);
             }
 
@@ -2237,18 +2467,6 @@ module vault_lid() {
             translate([0, 0, lid_z - 0.8])
             linear_extrude(height = 1.0)
                 lid_inlay_2d();
-
-            // --- STACKING DIMPLES (45-DEG SELF-CLOSING CONE) ---
-            // 10.6mm wide at lid surface, tapering at 45-deg down to a 1.6mm point (2.25mm deep).
-            // Zero flat ceiling = zero bridging strings, and renders cleanly in F5!
-            foot_inset_x = shell_w / 2 - 14;
-            foot_inset_y = shell_d / 2 - 14;
-            for (fx = [-foot_inset_x, foot_inset_x]) {
-                for (fy = [-foot_inset_y, foot_inset_y]) {
-                    translate([fx, fy, lid_z - 2.25])
-                        cylinder(d1 = 1.6, d2 = 10.8, h = 2.3, center = false);
-                }
-            }
         }
     }
 }
@@ -2372,13 +2590,132 @@ if (export_part == "full") {
     URL.revokeObjectURL(url);
   };
 
+  const generateBenchV2ScadFromApp = (mode = scadExportMode) => {
+    const firstDrawerDiv = getDividerForDrawer(0, 0);
+
+    // 1. FULL MULTI-COLOR MODEL ASSEMBLY (All Shells, Drawers, Lid, Handle, Latches & Labels)
+    if (mode === 'full') {
+      const drawerConfigs = [];
+      const activeLabels = [];
+      for (let t = 0; t < tiers; t++) {
+        for (let b = 0; b < drawersPerTier; b++) {
+          const div = getDividerForDrawer(t, b);
+          drawerConfigs.push({ rows: div.h || 3, cols: div.v || 1 });
+          const txt = (labels[`tier_${t}_box_${b}`] || '').trim();
+          if (txt && enableLabelSlot) activeLabels.push(txt);
+        }
+      }
+      return generateBenchFullAssemblySCAD({
+        width,
+        depth,
+        height,
+        tiers,
+        numDrawers: drawersPerTier,
+        lidStyle: benchLidStyle,
+        drawerConfigs,
+        labelsList: activeLabels,
+        shellColorHex: activeCasingColor.hex,
+        drawerColorHex: activeDrawerColor.hex,
+        latchColorHex: activeBenchLatchColor.hex,
+      });
+    }
+
+    // 2. INDIVIDUAL PART EXPORTS
+    if (mode === 'shell_only') {
+      return generateBenchShellSCAD({
+        width,
+        depth,
+        height,
+        numDrawers: drawersPerTier,
+      });
+    }
+    if (mode === 'drawer_only') {
+      return generateBenchDrawerSCAD({
+        width,
+        depth,
+        height,
+        numDrawers: drawersPerTier,
+        divCols: firstDrawerDiv.v || 1,
+        divRows: firstDrawerDiv.h || 3,
+      });
+    }
+    if (mode === 'lid_only') {
+      return generateBenchLidSCAD({
+        width,
+        depth,
+        lidH: 18,
+        lidStyle: benchLidStyle || 3,
+        showHandle: (benchLidStyle || 3) === 3,
+      });
+    }
+    if (mode === 'latch_only') {
+      return generateBenchLatchSCAD();
+    }
+    if (mode === 'label_only') {
+      const activeLabels = [];
+      for (let t = tiers - 1; t >= 0; t--) {
+        for (let b = 0; b < drawersPerTier; b++) {
+          const txt = (labels[`tier_${t}_box_${b}`] || '').trim();
+          if (txt) activeLabels.push(txt);
+        }
+      }
+      return generateBenchLabelSCAD({
+        labelsList: activeLabels,
+        width,
+        numDrawers: drawersPerTier,
+        shellColorHex: activeCasingColor.hex,
+        drawerColorHex: activeDrawerColor.hex,
+      });
+    }
+    return generateBenchShellSCAD({ width, depth, height, numDrawers: drawersPerTier });
+  };
+
+  const getBenchScadFilename = (mode = scadExportMode) => {
+    const cleanCode = designCode || 'BENCH-V2';
+    const colors = `shell-${casingColorId}_drw-${drawerColorId}_acc-${benchLatchColorId}`;
+    return `${cleanCode}_${sizePreset.toUpperCase()}_${tiers}T_${width}x${depth}x${height}mm_${drawersPerTier}Bay_Lid${benchLidStyle}_${colors}_${mode.toUpperCase()}.scad`;
+  };
+
+  const getOrbitalScadFilename = (mode = scadExportMode) => {
+    const cleanCode = designCode || 'ORBITAL-V2';
+    const tier = `${orbitalTierName.toUpperCase()}-${orbitalSize}mm-${orbitalDepth}mmD`;
+    return `${cleanCode}_${tier}_${orbitalDividers}Bin_${mode.toUpperCase()}.scad`;
+  };
+
+  const generateOrbitalScadFromApp = (mode = scadExportMode) => {
+    const mappedPart = mode === 'full' ? 'print_plate' : mode;
+    return generateOrbitalSCAD({
+      boxSize: orbitalSize,
+      binInnerDepth: orbitalDepth,
+      trayDividers: orbitalDividers,
+      lidText: orbitalLidText,
+      lidFont: orbitalLidFont,
+      plateColorHex: activeOrbitalPlateColor.hex,
+      trayColorHex: activeOrbitalTrayColor.hex,
+      accentColorHex: activeOrbitalAccentColor.hex,
+      exportPart: mappedPart,
+      designCode: designCode || 'ORBITAL-V2',
+    });
+  };
+
   const handleDownloadScad = () => {
-    const scadContent = activeTab === 'ammo'
-      ? generateAmmoMatrixScad(scadExportMode)
-      : generateScadCode(scadExportMode);
-    const filename = activeTab === 'ammo'
-      ? getAmmoScadFilename(scadExportMode)
-      : getCargoScadFilename(scadExportMode);
+    const scadContent =
+      activeTab === 'ammo'
+        ? generateAmmoMatrixScad(scadExportMode)
+        : activeTab === 'bench'
+          ? generateBenchV2ScadFromApp(scadExportMode)
+          : activeTab === 'orbital'
+            ? generateOrbitalScadFromApp(scadExportMode)
+            : generateScadCode(scadExportMode);
+
+    const filename =
+      activeTab === 'ammo'
+        ? getAmmoScadFilename(scadExportMode)
+        : activeTab === 'bench'
+          ? getBenchScadFilename(scadExportMode)
+          : activeTab === 'orbital'
+            ? getOrbitalScadFilename(scadExportMode)
+            : getCargoScadFilename(scadExportMode);
 
     if (!scadContent) return;
 
@@ -2395,18 +2732,18 @@ if (export_part == "full") {
 
   // ---> PASTE THE BUG REPORT HELPER HERE <---
   const getBugReportMailto = () => {
-    const recipient = "fieldmatrix@glitchygrizzly.com";
+    const recipient = "info@field-matrix.ca";
     const activeCode = designCode || "No Design Code";
     const activeProduct = PRODUCT_CATALOG[activeTab]?.name || "Field Matrix";
-    
+
     const subject = encodeURIComponent(`[${activeProduct} Bug Report] - Code: ${activeCode}`);
-    
+
     const configDetails =
       activeTab === 'bench'
         ? `Preset: ${sizePreset}\nDimensions: ${width}x${depth}x${height}mm (${tiers} Tiers, ${drawersPerTier} Drawers/Tier)`
         : activeTab === 'cargo'
-        ? `Preset: ${cargoPreset}\nDimensions: ${cargoWidth}x${cargoLength}x${cargoHeight}mm\nGrid: ${cargoCompX}x${cargoCompY}`
-        : `Caliber: ${ammoCaliber}\nCapacity: ${clampedAmmoCols}x${clampedAmmoRows} (${ammoTotalRounds} Rounds)`;
+          ? `Preset: ${cargoPreset}\nDimensions: ${cargoWidth}x${cargoLength}x${cargoHeight}mm\nGrid: ${cargoCompX}x${cargoCompY}`
+          : `Caliber: ${ammoCaliber}\nCapacity: ${clampedAmmoCols}x${clampedAmmoRows} (${ammoTotalRounds} Rounds)`;
 
     const bodyText = `Hi Field Matrix Team,
 
@@ -2445,55 +2782,53 @@ Date: ${new Date().toISOString()}
     };
 
     if (activeTab === 'bench') {
-    const benchConfig = {
-      sizePreset,
-      tiers,
-      drawersPerTier,
-      opening,
-      handlePos,
-      width: Number(width),
-      depth: Number(depth),
-      height: Number(height),
-      singleTierHeightMm,
-      totalStackedHeightMm,
-      enableLabelSlot,
-      labelWidth,
-      labelHeight,
-      labelFont,
-      labels,
-      drawerDividers,
-      casingColorId,
-      casingColorHex: activeCasingColor.hex,
-      drawerColorId,
-      drawerColorHex: activeDrawerColor.hex
-    };
+      const benchConfig = {
+        sizePreset,
+        tiers,
+        drawersPerTier,
+        benchLidStyle,
+        width: Number(width),
+        depth: Number(depth),
+        height: Number(height),
+        singleTierHeightMm,
+        totalStackedHeightMm,
+        enableLabelSlot,
+        labels,
+        drawerDividers,
+        casingColorId,
+        casingColorHex: activeCasingColor.hex,
+        drawerColorId,
+        drawerColorHex: activeDrawerColor.hex,
+        benchLatchColorId,
+        benchLatchColorHex: activeBenchLatchColor.hex
+      };
 
-    return {
-      ...basePayload,
-      dimensionsSummary: `${sizePreset}: ${width}W x ${depth}D x ${totalStackedHeightMm}H mm (${tiers} Tiers, ${tiers * drawersPerTier} Drawers)`,
-      colorsSummary: `Casing: ${activeCasingColor.name} / Drawers: ${activeDrawerColor.name}`,
-      configuration: benchConfig,
-      productionOutput: {
-        specSheet: generateSpecSheet()
-      },
-      width: Number(width),
-      length: Number(depth),
-      height: Number(height),
-      scadCode: generateSpecSheet(),
-      tiers,
-      drawersPerTier,
-      opening,
-      handlePos,
-      enableLabelSlot,
-      labelWidth,
-      labelHeight,
-      labelFont,
-      labels,
-      drawerDividers,
-      casingColorId,
-      drawerColorId
-    };
-  } else if (activeTab === 'ammo') {
+      return {
+        ...basePayload,
+        dimensionsSummary: `${sizePreset}: ${width}W x ${depth}D x ${totalStackedHeightMm}H mm (${tiers} Tiers, ${drawersPerTier} Bays/Tier, Lid ${benchLidStyle})`,
+        colorsSummary: `Shell: ${activeCasingColor.name} / Drawers: ${activeDrawerColor.name} / Accent: ${activeBenchLatchColor.name}`,
+        configuration: benchConfig,
+        productionOutput: {
+          scadFilename: getBenchScadFilename(scadExportMode),
+          scadCode: generateBenchV2ScadFromApp(scadExportMode),
+          specSheet: generateSpecSheet()
+        },
+        width: Number(width),
+        length: Number(depth),
+        height: Number(height),
+        scadCode: generateBenchV2ScadFromApp(scadExportMode),
+        scadFilename: getBenchScadFilename(scadExportMode),
+        tiers,
+        drawersPerTier,
+        benchLidStyle,
+        enableLabelSlot,
+        labels,
+        drawerDividers,
+        casingColorId,
+        drawerColorId,
+        benchLatchColorId
+      };
+    } else if (activeTab === 'ammo') {
       const magCount = Math.max(ammoShellX, ammoShellY) >= 150 ? 12 : 8;
 
       const ammoConfig = {
@@ -2558,70 +2893,105 @@ Date: ${new Date().toISOString()}
         enableAmmoLidBorder,
         showAmmoRoundCount
       };
-  } else {
-    const cargoConfig = {
-      cargoPreset,
-      cargoWidth: Number(cargoWidth),
-      cargoLength: Number(cargoLength),
-      cargoHeight: Number(cargoHeight),
-      closedTotalHeight: Number(cargoHeight * 2),
-      cargoCompX: Number(cargoCompX),
-      cargoCompY: Number(cargoCompY),
-      totalCompartments: Number(cargoCompX * cargoCompY),
-      cargoBoxColorId,
-      cargoTextColorId,
-      cargoLatchColorId,
-      cargoBoxColor: activeCargoBoxColor.hex,
-      cargoTextColor: activeCargoTextColor.hex,
-      cargoLatchColor: activeCargoLatchColor.hex,
-      cargoBoxColorName: activeCargoBoxColor.name,
-      cargoBoxColorHex: activeCargoBoxColor.hex,
-      cargoTextColorName: activeCargoTextColor.name,
-      cargoTextColorHex: activeCargoTextColor.hex,
-      cargoLatchColorName: activeCargoLatchColor.name,
-      cargoLatchColorHex: activeCargoLatchColor.hex,
-      cargoText,
-      cargoFont,
-      cargoBorder
-    };
 
-    return {
-      ...basePayload,
-      dimensionsSummary: `${cargoPreset}: ${cargoWidth}W x ${cargoLength}L x ${cargoHeight}H mm (${cargoCompX}x${cargoCompY} Grid)`,
-      colorsSummary: `Body: ${activeCargoBoxColor.name} / Inlay: ${activeCargoTextColor.name} / Latch: ${activeCargoLatchColor.name}`,
-      configuration: cargoConfig,
-      productionOutput: {
-        scadFilename: getCargoScadFilename('full'),
+    } else if (activeTab === 'orbital') {
+      const orbitalConfig = {
+        orbitalSize,
+        orbitalDepth,
+        orbitalDividers,
+        orbitalLidText,
+        orbitalLidFont,
+        orbitalPlateColorId,
+        orbitalTrayColorId,
+        orbitalAccentColorId,
+        plateColorHex: activeOrbitalPlateColor.hex,
+        trayColorHex: activeOrbitalTrayColor.hex,
+        accentColorHex: activeOrbitalAccentColor.hex,
+      };
+
+      return {
+        ...basePayload,
+        presetSelected: `${orbitalTierName} (${orbitalSize}x${orbitalSize}mm, ${orbitalDepth}mm depth)`,
+        dimensionsSummary: `${orbitalSize}x${orbitalSize}x${orbitalTotalHeightMm}mm (${orbitalDepth}mm depth, ${orbitalDividers}-Bin)`,
+        colorsSummary: `Plates: ${activeOrbitalPlateColor.name} / Trays: ${activeOrbitalTrayColor.name} / Knob: ${activeOrbitalAccentColor.name}`,
+        configuration: orbitalConfig,
+        productionOutput: {
+          scadFilename: getOrbitalScadFilename('print_plate'),
+          scadCode: generateOrbitalScadFromApp('print_plate'),
+          specSheet: generateSpecSheet()
+        },
+        width: Number(orbitalSize),
+        length: Number(orbitalSize),
+        height: Number(orbitalTotalHeightMm),
+        scadCode: generateOrbitalScadFromApp('print_plate'),
+        scadFilename: getOrbitalScadFilename('print_plate'),
+        ...orbitalConfig
+      };
+
+    } else {
+      const cargoConfig = {
+        cargoPreset,
+        cargoWidth: Number(cargoWidth),
+        cargoLength: Number(cargoLength),
+        cargoHeight: Number(cargoHeight),
+        closedTotalHeight: Number(cargoHeight * 2),
+        cargoCompX: Number(cargoCompX),
+        cargoCompY: Number(cargoCompY),
+        totalCompartments: Number(cargoCompX * cargoCompY),
+        cargoBoxColorId,
+        cargoTextColorId,
+        cargoLatchColorId,
+        cargoBoxColor: activeCargoBoxColor.hex,
+        cargoTextColor: activeCargoTextColor.hex,
+        cargoLatchColor: activeCargoLatchColor.hex,
+        cargoBoxColorName: activeCargoBoxColor.name,
+        cargoBoxColorHex: activeCargoBoxColor.hex,
+        cargoTextColorName: activeCargoTextColor.name,
+        cargoTextColorHex: activeCargoTextColor.hex,
+        cargoLatchColorName: activeCargoLatchColor.name,
+        cargoLatchColorHex: activeCargoLatchColor.hex,
+        cargoText,
+        cargoFont,
+        cargoBorder
+      };
+
+      return {
+        ...basePayload,
+        dimensionsSummary: `${cargoPreset}: ${cargoWidth}W x ${cargoLength}L x ${cargoHeight}H mm (${cargoCompX}x${cargoCompY} Grid)`,
+        colorsSummary: `Body: ${activeCargoBoxColor.name} / Inlay: ${activeCargoTextColor.name} / Latch: ${activeCargoLatchColor.name}`,
+        configuration: cargoConfig,
+        productionOutput: {
+          scadFilename: getCargoScadFilename('full'),
+          scadCode: generateScadCode('full'),
+          specSheet: generateSpecSheet()
+        },
+        width: Number(cargoWidth),
+        length: Number(cargoLength),
+        height: Number(cargoHeight * 2),
         scadCode: generateScadCode('full'),
-        specSheet: generateSpecSheet()
-      },
-      width: Number(cargoWidth),
-      length: Number(cargoLength),
-      height: Number(cargoHeight * 2),
-      scadCode: generateScadCode('full'),
-      scadFilename: getCargoScadFilename('full'),
-      cargoPreset,
-      cargoWidth,
-      cargoLength,
-      cargoHeight,
-      cargoCompX,
-      cargoCompY,
-      cargoBoxColorId,
-      cargoTextColorId,
-      cargoBoxColor: activeCargoBoxColor.hex,
-      cargoTextColor: activeCargoTextColor.hex,
-      cargoText,
-      cargoFont,
-      cargoBorder
-    };
-  }
-};
+        scadFilename: getCargoScadFilename('full'),
+        cargoPreset,
+        cargoWidth,
+        cargoLength,
+        cargoHeight,
+        cargoCompX,
+        cargoCompY,
+        cargoBoxColorId,
+        cargoTextColorId,
+        cargoBoxColor: activeCargoBoxColor.hex,
+        cargoTextColor: activeCargoTextColor.hex,
+        cargoText,
+        cargoFont,
+        cargoBorder
+      };
+    }
+  };
 
   const saveDesignToFirestore = async (codeToSave) => {
     if (!db) return;
     try {
       if (auth && !auth.currentUser) {
-        await signInAnonymously(auth).catch(() => {});
+        await signInAnonymously(auth).catch(() => { });
       }
       const payload = buildOrderPayload(codeToSave);
       await setDoc(doc(db, FIRESTORE_COLLECTION, codeToSave), payload);
@@ -2652,7 +3022,7 @@ Date: ${new Date().toISOString()}
     if (!designCode) return;
 
     const codeToAdd = designCode;
-    navigator.clipboard.writeText(codeToAdd);
+    safeCopyText(codeToAdd);
     setCodeCopied(true);
     await saveDesignToFirestore(codeToAdd);
 
@@ -2704,12 +3074,14 @@ Date: ${new Date().toISOString()}
 
   const handleResetDirectDimensions = () => {
     if (activeTab === 'bench') {
-      // Bench Matrix default direct dimensions
-      setWidth(140);
-      setDepth(110);
-      setHeight(15.5);
+      // Bench Matrix V2 default direct dimensions (Trail Preset)
+      setSizePreset('Trail');
+      setWidth(200);
+      setDepth(150);
+      setHeight(50);
       setTiers(2);
-      setDrawersPerTier(4);
+      setDrawersPerTier(2);
+      setBenchLidStyle(2);
     } else if (activeTab === 'cargo') {
       setCargoWidth(120);
       setCargoLength(90);
@@ -2725,7 +3097,7 @@ Date: ${new Date().toISOString()}
   const handleCheckoutActionClick = async () => {
     if (isEtsyMode) {
       if (designCode) {
-        navigator.clipboard.writeText(designCode);
+        safeCopyText(designCode);
         setCodeCopied(true);
         await saveDesignToFirestore(designCode);
       }
@@ -2738,7 +3110,7 @@ Date: ${new Date().toISOString()}
 
       // If the cart is empty, automatically save & check out the current build on screen
       if (itemsToCheckout.length === 0 && designCode) {
-        navigator.clipboard.writeText(designCode);
+        safeCopyText(designCode);
         setCodeCopied(true);
         await saveDesignToFirestore(designCode);
         const orderPayload = buildOrderPayload(designCode);
@@ -2769,11 +3141,13 @@ Date: ${new Date().toISOString()}
         throw new Error(data.error || "Unable to initiate checkout.");
       }
 
-      console.log("SQUARE LINK:", data.url);
       window.location.href = data.url;
     } catch (error) {
       console.error("Checkout Error:", error);
-      alert(`Unable to initiate checkout: ${error.message}`);
+      setStatusBanner({
+        type: 'error',
+        text: `Unable to initiate checkout: ${error.message}`,
+      });
     } finally {
       setIsCheckingOut(false);
     }
@@ -2789,7 +3163,7 @@ Date: ${new Date().toISOString()}
     }
     try {
       if (auth && !auth.currentUser) {
-        await signInAnonymously(auth).catch(() => {});
+        await signInAnonymously(auth).catch(() => { });
       }
       const cleanCode = recallCode.trim().toUpperCase();
       const snap = await getDoc(doc(db, FIRESTORE_COLLECTION, cleanCode));
@@ -2803,20 +3177,17 @@ Date: ${new Date().toISOString()}
           setActiveTab('bench');
           if (cfg.sizePreset ?? data.sizePreset) setSizePreset(cfg.sizePreset ?? data.sizePreset);
           setTiers(cfg.tiers ?? data.tiers ?? 2);
-          setDrawersPerTier(cfg.drawersPerTier ?? data.drawersPerTier ?? 4);
-          setOpening(cfg.opening ?? data.opening ?? 'Left');
-          setHandlePos(cfg.handlePos ?? data.handlePos ?? 'Front');
-          setWidth(cfg.width ?? data.width ?? 140);
-          setDepth(cfg.depth ?? cfg.length ?? data.length ?? 110);
-          setHeight(cfg.height ?? data.height ?? 15.5);
+          setDrawersPerTier(cfg.drawersPerTier ?? data.drawersPerTier ?? 2);
+          setBenchLidStyle(cfg.benchLidStyle ?? data.benchLidStyle ?? 2);
+          setWidth(cfg.width ?? data.width ?? 200);
+          setDepth(cfg.depth ?? cfg.length ?? data.length ?? 150);
+          setHeight(cfg.height ?? data.height ?? 50);
           setEnableLabelSlot(cfg.enableLabelSlot ?? data.enableLabelSlot ?? true);
-          setLabelWidth(cfg.labelWidth ?? data.labelWidth ?? 30);
-          setLabelHeight(cfg.labelHeight ?? data.labelHeight ?? 11);
-          setLabelFont(cfg.labelFont ?? data.labelFont ?? 'Inter');
           setLabels(cfg.labels || data.labels || {});
           setDrawerDividers(cfg.drawerDividers || data.drawerDividers || {});
-          setCasingColorId(cfg.casingColorId || data.casingColorId || 'cocoa-brown');
-          setDrawerColorId(cfg.drawerColorId || data.drawerColorId || 'matte-latte-brown');
+          setCasingColorId(cfg.casingColorId || data.casingColorId || 'petg-black');
+          setDrawerColorId(cfg.drawerColorId || data.drawerColorId || 'petg-dark-beige');
+          setBenchLatchColorId(cfg.benchLatchColorId || data.benchLatchColorId || 'petg-orange');
         } else if (data.productLine === 'ammo' || cfg.ammoCaliber || data.ammoCaliber) {
           setActiveTab('ammo');
 
@@ -2852,6 +3223,17 @@ Date: ${new Date().toISOString()}
           if (loadedLidFont) setAmmoLidFont(loadedLidFont);
           if (loadedShowCount !== undefined) setShowAmmoRoundCount(Boolean(loadedShowCount));
           if (loadedLidBorder !== undefined) setEnableAmmoLidBorder(Boolean(loadedLidBorder));
+        } else if (data.productLine === 'orbital' || cfg.orbitalSize) {
+          setActiveTab('orbital');
+          const recalledSize = Number(cfg.orbitalSize ?? 180);
+          setOrbitalSize(recalledSize);
+          setOrbitalDepth(recalledSize === 100 ? 28 : Number(cfg.orbitalDepth ?? 28));
+          setOrbitalDividers(recalledSize === 100 ? 1 : Number(cfg.orbitalDividers ?? 1) >= 2 ? 2 : 1);
+          setOrbitalLidText(cfg.orbitalLidText ?? '');
+          if (cfg.orbitalLidFont) setOrbitalLidFont(cfg.orbitalLidFont);
+          if (cfg.orbitalPlateColorId) setOrbitalPlateColorId(cfg.orbitalPlateColorId);
+          if (cfg.orbitalTrayColorId) setOrbitalTrayColorId(cfg.orbitalTrayColorId);
+          if (cfg.orbitalAccentColorId) setOrbitalAccentColorId(cfg.orbitalAccentColorId);
         } else {
           setActiveTab('cargo');
           if (cfg.cargoPreset ?? data.cargoPreset) setCargoPreset(cfg.cargoPreset ?? data.cargoPreset);
@@ -2901,7 +3283,7 @@ Date: ${new Date().toISOString()}
 
   const fitCameraToModel = useCallback(() => {
     if (activeTab === 'bench') {
-      const totalH = tiers * singleTierHeightMm;
+      const totalH = Math.max(18, tiers * singleTierHeightMm + (benchLidStyle === 0 ? 0 : 18));
       const maxSpan = Math.max(width, depth, totalH);
       controlsState.current.targetY = totalH * 0.45;
       controlsState.current.radius = Math.max(250, maxSpan * 1.9 + 90);
@@ -2909,12 +3291,16 @@ Date: ${new Date().toISOString()}
       const maxSpan = Math.max(ammoShellX, ammoShellY, ammoShellZ);
       controlsState.current.targetY = ammoShellZ * 0.5;
       controlsState.current.radius = Math.max(220, maxSpan * 1.85 + 60);
+    } else if (activeTab === 'orbital') {
+      const maxSpan = Math.max(orbitalSize * 1.35, orbitalTotalHeightMm);
+      controlsState.current.targetY = orbitalTotalHeightMm * 0.5;
+      controlsState.current.radius = Math.max(210, maxSpan * 1.75 + 50);
     } else {
       const maxSpan = Math.max(cargoWidth, cargoLength * 2.1, cargoHeight * 2);
       controlsState.current.targetY = cargoHeight * 0.8;
       controlsState.current.radius = Math.max(220, maxSpan * 1.65 + 60);
     }
-  }, [activeTab, tiers, singleTierHeightMm, width, depth, cargoWidth, cargoLength, cargoHeight, ammoShellX, ammoShellY, ammoShellZ]);
+  }, [activeTab, tiers, singleTierHeightMm, width, depth, cargoWidth, cargoLength, cargoHeight, ammoShellX, ammoShellY, ammoShellZ, orbitalSize, orbitalTotalHeightMm]);
 
   useEffect(() => {
     fitCameraToModel();
@@ -3063,8 +3449,8 @@ Date: ${new Date().toISOString()}
       camera.lookAt(0, targetY, 0);
 
       drawerPivotsRef.current.forEach((item) => {
-        if (item?.pivotGroup) {
-          item.pivotGroup.rotation.y += ((item.targetAngle || 0) - item.pivotGroup.rotation.y) * 0.16;
+        if (item?.pivotGroup && typeof item.targetZ === 'number') {
+          item.pivotGroup.position.z += (item.targetZ - item.pivotGroup.position.z) * 0.16;
         }
       });
 
@@ -3120,151 +3506,256 @@ Date: ${new Date().toISOString()}
       });
       group.remove(child);
     }
+    // Save current Z positions so open drawers don't snap shut on rebuild!
+    const prevDrawerZ = {};
+    drawerPivotsRef.current.forEach((item) => {
+      if (item?.drawerKey && item?.pivotGroup) {
+        prevDrawerZ[item.drawerKey] = item.pivotGroup.position.z;
+      }
+    });
     drawerPivotsRef.current = [];
 
     if (activeTab === 'bench') {
       const casingMat = new THREE.MeshStandardMaterial({
         color: activeCasingColor.hex,
-        roughness: activeCasingColor.roughness ?? 0.55,
+        roughness: 0.55,
         transparent: xrayMode,
         opacity: xrayMode ? 0.32 : 1.0
       });
       const drawerMat = new THREE.MeshStandardMaterial({
         color: activeDrawerColor.hex,
-        roughness: activeDrawerColor.roughness ?? 0.5,
+        roughness: 0.5,
         transparent: xrayMode,
         opacity: xrayMode ? 0.45 : 1.0
       });
+      const latchMat = new THREE.MeshStandardMaterial({
+        color: activeBenchLatchColor.hex,
+        roughness: 0.4
+      });
 
-      const wallThick = 2.6;
-      const tierUnitPitch = height + TIER_CLEARANCE_PER_DRAWER_MM;
-      const singleTierH = drawersPerTier * tierUnitPitch + TIER_FRAME_BASE_TOP_MM;
-      const explodeDrawerGap = explodedView ? Math.max(14, height * 0.85) : 0;
-      const explodeTierGap = explodedView ? drawersPerTier * explodeDrawerGap + 28 : 0;
-
-      const pivotIsLeft = opening === 'Left';
-      const closedSideSign = pivotIsLeft ? -1 : 1;
-      const openSideName = pivotIsLeft ? 'right' : 'left';
+      const wall = 2.4;
+      const bayW = (width - wall * (drawersPerTier + 1)) / drawersPerTier;
+      const faceW = bayW - 0.4; // Individual drawer face framed inside each bay!
+      const explodeGap = explodedView ? 28 : 0;
+      const lidH = 18;
 
       for (let t = 0; t < tiers; t++) {
+        const tierY = t * (height + explodeGap);
         const tierGroup = new THREE.Group();
-        tierGroup.position.y = t * (singleTierH + explodeTierGap);
-        const visualTierH = singleTierH + (drawersPerTier - 1) * explodeDrawerGap;
+        tierGroup.position.y = tierY;
 
-        const plateGeo = new THREE.BoxGeometry(width, wallThick, depth);
-        const bottomPlate = new THREE.Mesh(plateGeo, casingMat);
-        bottomPlate.position.set(0, wallThick / 2, 0);
-        tierGroup.add(bottomPlate);
+        const topBottomGeo = new THREE.BoxGeometry(width, wall, depth);
+        const bottomPlate = new THREE.Mesh(topBottomGeo, casingMat);
+        bottomPlate.position.set(0, wall / 2, 0);
+        const topPlate = new THREE.Mesh(topBottomGeo, casingMat);
+        topPlate.position.set(0, height - wall / 2, 0);
+        const backPlate = new THREE.Mesh(new THREE.BoxGeometry(width, height, wall), casingMat);
+        backPlate.position.set(0, height / 2, -depth / 2 + wall / 2);
+        tierGroup.add(bottomPlate, topPlate, backPlate);
 
-        const topPlate = new THREE.Mesh(plateGeo, casingMat);
-        topPlate.position.set(0, visualTierH - wallThick / 2, 0);
-        tierGroup.add(topPlate);
+        for (let wIdx = 0; wIdx <= drawersPerTier; wIdx++) {
+          const wallX = -width / 2 + wall / 2 + wIdx * (bayW + wall);
+          const vWall = new THREE.Mesh(new THREE.BoxGeometry(wall, height - wall * 2, depth - wall), casingMat);
+          vWall.position.set(wallX, height / 2, wall / 2);
+          tierGroup.add(vWall);
+        }
 
-        const backWall = new THREE.Mesh(new THREE.BoxGeometry(width, visualTierH, wallThick), casingMat);
-        backWall.position.set(0, visualTierH / 2, -depth / 2 + wallThick / 2);
-        tierGroup.add(backWall);
+        const latchZ = 0; // Centered on side walls (aligned with carry handle)
+        [-1, 1].forEach((side) => {
+          [-14, 14].forEach((zOff) => {
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(8.5, height, 7), casingMat);
+            rib.position.set(side * (width / 2 + 4.25), height / 2, latchZ + zOff);
+            tierGroup.add(rib);
+          });
+          if (t > 0) {
+            const latchMesh = new THREE.Mesh(new THREE.BoxGeometry(4.5, 22, 21.4), latchMat);
+            latchMesh.position.set(side * (width / 2 + 5.5), 2, latchZ);
+            tierGroup.add(latchMesh);
+          }
+        });
 
-        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(wallThick, visualTierH, depth), casingMat);
-        sideWall.position.set(closedSideSign * (width / 2 - wallThick / 2), visualTierH / 2, 0);
-        tierGroup.add(sideWall);
-
-        const rodRadius = 4.6;
-        const pivotWorldX = closedSideSign * (width / 2 - 7.5);
-        const pivotWorldZ = depth / 2 - 7.5;
-
-        const rodMesh = new THREE.Mesh(new THREE.CylinderGeometry(rodRadius, rodRadius, visualTierH, 24), casingMat);
-        rodMesh.position.set(pivotWorldX, visualTierH / 2, pivotWorldZ);
-        tierGroup.add(rodMesh);
-
-        const dW = width - wallThick * 2 - 2.0;
-        const dD = depth - wallThick - 2.5;
-        const dH = height;
-        const drawerFloorThick = 1.6;
-        const drawerWallThick = 1.8;
-        const cornerR = 8.0;
-        const notchR = Math.min(12.5, Math.min(dW, dD) * 0.24);
-
-        const outerPts = createDrawerContourPoints(dW / 2, dD / 2, cornerR, notchR, openSideName, handlePos, 0);
-        const innerPts = createDrawerContourPoints(dW / 2, dD / 2, cornerR, notchR, openSideName, handlePos, drawerWallThick);
-
-        const floorShape = new THREE.Shape(outerPts);
-        const floorGeo = new THREE.ExtrudeGeometry(floorShape, { depth: drawerFloorThick, bevelEnabled: false });
-        floorGeo.rotateX(-Math.PI / 2);
-
-        const wallShape = new THREE.Shape(outerPts);
-        wallShape.holes.push(new THREE.Path(innerPts.slice().reverse()));
-        const perimeterWallGeo = new THREE.ExtrudeGeometry(wallShape, { depth: Math.max(2, dH - drawerFloorThick), bevelEnabled: false });
-        perimeterWallGeo.rotateX(-Math.PI / 2);
+        const dW = bayW - 0.8;
+        const dD = depth - wall * 2 - 0.4;
+        const dH = height - wall * 2 - 0.8;
 
         for (let b = 0; b < drawersPerTier; b++) {
           const drawerKey = `tier_${t}_box_${b}`;
-          const drawerY = wallThick + b * (tierUnitPitch + explodeDrawerGap) + 0.5;
+          const bayCenterX = -width / 2 + wall + bayW / 2 + b * (bayW + wall);
           const pivotGroup = new THREE.Group();
-          pivotGroup.position.set(pivotWorldX, drawerY, pivotWorldZ);
+          const maxPullDist = dD * 0.88;
+          const initialZ =
+            prevDrawerZ[drawerKey] !== undefined
+              ? prevDrawerZ[drawerKey]
+              : openDrawersMap[drawerKey]
+                ? maxPullDist * 0.92
+                : 0;
+          pivotGroup.position.set(bayCenterX, height / 2, initialZ);
 
-          const drawerCenterX = -closedSideSign * (wallThick / 2);
-          const drawerCenterZ = wallThick / 2;
-          const drawerLocal = new THREE.Group();
-          drawerLocal.position.set(drawerCenterX - pivotWorldX, 0, drawerCenterZ - pivotWorldZ);
-          drawerLocal.userData = { drawerKey };
+          const dGroup = new THREE.Group();
+          dGroup.userData = { drawerKey };
 
-          const floorMesh = new THREE.Mesh(floorGeo, drawerMat);
-          floorMesh.userData = { drawerKey };
-          drawerLocal.add(floorMesh);
+          const dFloor = new THREE.Mesh(new THREE.BoxGeometry(dW, 2.4, dD), drawerMat);
+          dFloor.position.set(0, -dH / 2 + 1.2, 0);
+          const dBack = new THREE.Mesh(new THREE.BoxGeometry(dW, dH, 2.4), drawerMat);
+          dBack.position.set(0, 0, -dD / 2 + 1.2);
+          const dLeft = new THREE.Mesh(new THREE.BoxGeometry(3.6, dH, dD), drawerMat);
+          dLeft.position.set(-dW / 2 + 1.8, 0, 0);
+          const dRight = dLeft.clone();
+          dRight.position.set(dW / 2 - 1.8, 0, 0);
+          dGroup.add(dFloor, dBack, dLeft, dRight);
 
-          const wallMesh = new THREE.Mesh(perimeterWallGeo, drawerMat);
-          wallMesh.position.y = drawerFloorThick;
-          wallMesh.userData = { drawerKey };
-          drawerLocal.add(wallMesh);
-
-          const divConfig = getDividerForDrawer(t, b);
-          const innerSpanW = dW - drawerWallThick * 2 - 2;
-          const innerSpanD = dD - drawerWallThick * 2 - 2;
-          const divHeight = Math.max(2, dH - drawerFloorThick - 1.2);
-
-          for (let i = 1; i < (divConfig.h || 1); i++) {
-            const zPos = -innerSpanD / 2 + (innerSpanD / divConfig.h) * i;
-            const hDiv = new THREE.Mesh(new THREE.BoxGeometry(innerSpanW, divHeight, 1.4), drawerMat);
-            hDiv.position.set(0, drawerFloorThick + divHeight / 2, zPos);
-            hDiv.userData = { drawerKey };
-            drawerLocal.add(hDiv);
+          const divCfg = getDividerForDrawer(t, b);
+          const innerW = dW - 7.2;
+          const innerD = dD - 4.8;
+          const divH = dH - 4.4;
+          for (let r = 1; r < (divCfg.h || 1); r++) {
+            const zPos = -innerD / 2 + (innerD / divCfg.h) * r;
+            const rWall = new THREE.Mesh(new THREE.BoxGeometry(innerW, divH, 1.6), drawerMat);
+            rWall.position.set(0, -1, zPos);
+            dGroup.add(rWall);
           }
-          for (let j = 1; j < (divConfig.v || 1); j++) {
-            const xPos = -innerSpanW / 2 + (innerSpanW / divConfig.v) * j;
-            const vDiv = new THREE.Mesh(new THREE.BoxGeometry(1.4, divHeight, innerSpanD), drawerMat);
-            vDiv.position.set(xPos, drawerFloorThick + divHeight / 2, 0);
-            vDiv.userData = { drawerKey };
-            drawerLocal.add(vDiv);
+          for (let c = 1; c < (divCfg.v || 1); c++) {
+            const xPos = -innerW / 2 + (innerW / divCfg.v) * c;
+            const cWall = new THREE.Mesh(new THREE.BoxGeometry(1.6, divH, innerD), drawerMat);
+            cWall.position.set(xPos, -1, 0);
+            dGroup.add(cWall);
           }
+
+          const facePlate = new THREE.Mesh(new THREE.BoxGeometry(faceW, dH + 1.2, 2.4), drawerMat);
+          facePlate.position.set(0, 0, dD / 2 + 1.2);
+          dGroup.add(facePlate);
+
+          const trackW = Math.min(80, faceW - 12);
+          const trackH = 16;
+          const trackD = 5.0;
+          const uY = -height / 4;
+          const uZ = dD / 2 + 2.4 + trackD / 2;
+
+          // Hollow U-Channel Frame (Bottom Rail + Left/Right Side Rails + Front Lip, Open Top Slot!)
+          const uBottom = new THREE.Mesh(new THREE.BoxGeometry(trackW, 2.2, trackD), drawerMat);
+          uBottom.position.set(0, uY - trackH / 2 + 1.1, uZ);
+          const uLeft = new THREE.Mesh(new THREE.BoxGeometry(2.2, trackH, trackD), drawerMat);
+          uLeft.position.set(-trackW / 2 + 1.1, uY, uZ);
+          const uRight = uLeft.clone();
+          uRight.position.set(trackW / 2 - 1.1, uY, uZ);
+          // Front retaining lip (frames the left, right, and bottom of the slide-in label window)
+          const uFrontBottom = new THREE.Mesh(new THREE.BoxGeometry(trackW, 2.8, 1.4), drawerMat);
+          uFrontBottom.position.set(0, uY - trackH / 2 + 1.4, uZ + trackD / 2 - 0.7);
+          const uFrontL = new THREE.Mesh(new THREE.BoxGeometry(4.0, trackH, 1.4), drawerMat);
+          uFrontL.position.set(-trackW / 2 + 2.0, uY, uZ + trackD / 2 - 0.7);
+          const uFrontR = uFrontL.clone();
+          uFrontR.position.set(trackW / 2 - 2.0, uY, uZ + trackD / 2 - 0.7);
+          dGroup.add(uBottom, uLeft, uRight, uFrontBottom, uFrontL, uFrontR);
 
           if (enableLabelSlot) {
-            const effLW = Math.min(labelWidth, maxLabelWidth, dW - 14);
-            const effLH = Math.min(labelHeight, maxLabelHeight, dH - 2.5);
-            const labelTex = createLabelTexture(labels[drawerKey] || '', activeCasingColor.hex, activeDrawerColor.hex, labelFont);
+            const labelTex = createLabelTexture(
+              labels[drawerKey] || '',
+              activeCasingColor.hex, // Backer matches Shell color!
+              activeDrawerColor.hex, // Embossed text matches Drawer color!
+              labelFont
+            );
             const labelPlate = new THREE.Mesh(
-              new THREE.BoxGeometry(effLW, effLH, 1.2),
+              new THREE.BoxGeometry(trackW - 4.0, 12.6, 2.0),
               new THREE.MeshBasicMaterial({ map: labelTex })
             );
-            labelPlate.position.set(0, dH / 2, dD / 2 + 0.8);
-            labelPlate.userData = { drawerKey };
-            drawerLocal.add(labelPlate);
+            labelPlate.position.set(0, uY + 0.6, uZ);
+            dGroup.add(labelPlate);
           }
 
-          pivotGroup.add(drawerLocal);
+          pivotGroup.add(dGroup);
           tierGroup.add(pivotGroup);
-          drawerPivotsRef.current.push({ drawerKey, boxIndex: b, pivotGroup, targetAngle: 0 });
+          drawerPivotsRef.current.push({
+            drawerKey,
+            boxIndex: b,
+            pivotGroup,
+            maxPull: dD * 0.88,
+            targetZ: initialZ,
+          });
         }
+
         group.add(tierGroup);
       }
 
+      if (benchLidStyle > 0) {
+        const lidY = tiers * (height + explodeGap);
+        const lidGroup = new THREE.Group();
+        lidGroup.position.y = lidY;
+
+        if (benchLidStyle === 2) {
+          const lidFloor = new THREE.Mesh(new THREE.BoxGeometry(width, 8, depth), casingMat);
+          lidFloor.position.y = 4;
+          lidGroup.add(lidFloor);
+          const rimF = new THREE.Mesh(new THREE.BoxGeometry(width, 10, 8), casingMat);
+          rimF.position.set(0, 13, depth / 2 - 4);
+          const rimB = rimF.clone();
+          rimB.position.set(0, 13, -depth / 2 + 4);
+          const rimMid = rimF.clone();
+          rimMid.position.set(0, 13, 0);
+          const rimL = new THREE.Mesh(new THREE.BoxGeometry(10, 10, depth), casingMat);
+          rimL.position.set(-width / 2 + 5, 13, 0);
+          const rimR = rimL.clone();
+          rimR.position.set(width / 2 - 5, 13, 0);
+          lidGroup.add(rimF, rimB, rimMid, rimL, rimR);
+          [-width / 6, width / 6].forEach((bx) => {
+            const bDiv = new THREE.Mesh(new THREE.BoxGeometry(6, 10, depth / 2 - 8), casingMat);
+            bDiv.position.set(bx, 13, -depth / 4);
+            lidGroup.add(bDiv);
+          });
+        } else {
+          const mainLid = new THREE.Mesh(new THREE.BoxGeometry(width, lidH, depth), casingMat);
+          mainLid.position.y = lidH / 2;
+          lidGroup.add(mainLid);
+        }
+
+        if (benchLidStyle === 3) {
+          const recessMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(124, 2, 38),
+            new THREE.MeshStandardMaterial({ color: '#090d16', roughness: 0.9 })
+          );
+          recessMesh.position.set(0, lidH - 0.8, 0);
+          lidGroup.add(recessMesh);
+
+          [-44, 44].forEach((hx) => {
+            const tower = new THREE.Mesh(new THREE.BoxGeometry(16, 12, 18), casingMat);
+            tower.position.set(hx, lidH + 3, 0);
+            lidGroup.add(tower);
+          });
+
+          [-55.5, 55.5].forEach((ax) => {
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(7, 11, 28), latchMat);
+            arm.position.set(ax, lidH + 2.5, 10);
+            lidGroup.add(arm);
+          });
+
+          const gripBar = new THREE.Mesh(new THREE.BoxGeometry(118, 11, 14), latchMat);
+          gripBar.position.set(0, lidH + 2.5, 24);
+          lidGroup.add(gripBar);
+        }
+
+        const latchZ = 0; // Centered on side walls (aligned with carry handle)
+        [-1, 1].forEach((side) => {
+          [-14, 14].forEach((zOff) => {
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(8.5, lidH, 7), casingMat);
+            rib.position.set(side * (width / 2 + 4.25), lidH / 2, latchZ + zOff);
+            lidGroup.add(rib);
+          });
+          const lidLatch = new THREE.Mesh(new THREE.BoxGeometry(4.5, 22, 21.4), latchMat);
+          lidLatch.position.set(side * (width / 2 + 5.5), 2, latchZ);
+          lidGroup.add(lidLatch);
+        });
+
+        group.add(lidGroup);
+      }
+
       if (showDimensions) {
-        const wSprite = createDimensionSprite(`${width} mm`);
+        const wSprite = createDimensionSprite(`${width} mm ${t('dimW')}`);
         wSprite.position.set(0, 6, depth / 2 + 28);
         group.add(wSprite);
-        const hSprite = createDimensionSprite(`${singleTierHeightMm} mm / tier`, isOverP1SLimit);
-        hSprite.position.set(width / 2 + 38, singleTierH / 2, depth / 2);
+        const hSprite = createDimensionSprite(`${totalStackedHeightMm} mm ${t('dimStack')}`);
+        hSprite.position.set(width / 2 + 42, totalStackedHeightMm / 2, depth / 2);
         group.add(hSprite);
       }
+
     } else if (activeTab === 'ammo') {
       // ==========================================
       // THE AMMOMATRIX (TACTICAL UPGRADE V3)
@@ -3353,7 +3844,7 @@ Date: ${new Date().toISOString()}
 
       [-1, 1].forEach((side) => {
         const hx = side * hingeXSpan;
-        
+
         // Dual Base Ears (6.0mm wide, spaced 13.6mm apart)
         [-6.8, 6.8].forEach((earOff) => {
           const baseKnuckle = new THREE.Mesh(new THREE.CylinderGeometry(hingeRadius, hingeRadius, 6.0, 20).rotateZ(Math.PI / 2), baseMat);
@@ -3606,7 +4097,7 @@ Date: ${new Date().toISOString()}
 
       const mx = ammoTrayX / 2 - 7.5;
       const my = ammoTrayY / 2 - 7.5;
-      
+
       // Default 4 corners
       let magCoords = [[-mx, -my], [mx, -my], [-mx, my], [mx, my]];
 
@@ -3819,13 +4310,13 @@ Date: ${new Date().toISOString()}
         ammoGroup.add(trayGroup);
         group.add(ammoGroup);
       }
-      
-      
+
+
       if (showDimensions) {
-        const wSprite = createDimensionSprite(`${ammoShellX} mm W`);
+        const wSprite = createDimensionSprite(`${ammoShellX} mm ${t('dimW')}`);
         wSprite.position.set(0, 10, ammoShellY / 2 + 20);
         group.add(wSprite);
-        const lSprite = createDimensionSprite(`${ammoShellY} mm L`);
+        const lSprite = createDimensionSprite(`${ammoShellY} mm ${t('dimL')}`);
         lSprite.position.set(ammoShellX / 2 + 20, 10, 0);
         group.add(lSprite);
       }
@@ -3926,7 +4417,7 @@ Date: ${new Date().toISOString()}
 
       [-1, 1].forEach((side) => {
         const hx = side * hingeXSpan;
-        
+
         // Dual Base Ears (6.0mm wide, spaced 13.6mm apart)
         [-6.8, 6.8].forEach((earOff) => {
           const baseKnuckle = new THREE.Mesh(new THREE.CylinderGeometry(hingeRadius, hingeRadius, 6.0, 20).rotateZ(Math.PI / 2), boxMat);
@@ -4071,45 +4562,254 @@ Date: ${new Date().toISOString()}
       group.add(cargoGroup);
 
       if (showDimensions) {
-        const wSprite = createDimensionSprite(`${cargoWidth} mm W`);
+        const wSprite = createDimensionSprite(`${cargoWidth} mm ${t('dimW')}`);
         wSprite.position.set(0, 8, cargoLength / 2 + 20);
         group.add(wSprite);
-  
-        const lSprite = createDimensionSprite(`${cargoLength} mm L`);
+
+        const lSprite = createDimensionSprite(`${cargoLength} mm ${t('dimL')}`);
         lSprite.position.set(cargoWidth / 2 + 36, 8, 0);
         group.add(lSprite);
-  
-        const hSprite = createDimensionSprite(`${totalZ} mm H`);
+
+        const hSprite = createDimensionSprite(`${totalZ} mm ${t('dimH')}`);
         hSprite.position.set(-cargoWidth / 2 - 36, totalZ / 2, 0);
         group.add(hSprite);
       }
-    }
+    } else if (activeTab === 'orbital') {
+      // ==========================================
+      // THE ORBITAL MATRIX V2.2 (KINEMATIC 3D PREVIEW)
+      // ==========================================
+      const plateMat = new THREE.MeshStandardMaterial({ color: activeOrbitalPlateColor.hex, roughness: 0.55 });
+      const trayMat = new THREE.MeshStandardMaterial({ color: activeOrbitalTrayColor.hex, roughness: 0.5 });
+      const accentMat = new THREE.MeshStandardMaterial({ color: activeOrbitalAccentColor.hex, roughness: 0.35 });
 
+      const size = orbitalSize;
+      const half = size / 2;
+      const chamf = 5.0;
+      const plateBotH = 8.0;
+      const plateTopH = 6.0;
+      const zClear = 0.35;
+      const trayFloor = 6.3;
+      const trayH = orbitalDepth + trayFloor;
+      const trayGap = 0.4;
+      const trayXY = half - trayGap / 2;
+      const trayWall = 2.6;
+      const knobD = size >= 150 ? 34 : 26;
+      const knobH = 12;
+
+      const zTrayBot = plateBotH + zClear;
+      const zLidBot = zTrayBot + trayH + zClear;
+
+      const makeChamferShape = (w, h, c) => {
+        const s = new THREE.Shape();
+        s.moveTo(-w / 2 + c, -h / 2);
+        s.lineTo(w / 2 - c, -h / 2);
+        s.lineTo(w / 2, -h / 2 + c);
+        s.lineTo(w / 2, h / 2 - c);
+        s.lineTo(w / 2 - c, h / 2);
+        s.lineTo(-w / 2 + c, h / 2);
+        s.lineTo(-w / 2, h / 2 - c);
+        s.lineTo(-w / 2, -h / 2 + c);
+        s.closePath();
+        return s;
+      };
+
+      const orbitalGroup = new THREE.Group();
+
+      // 1. Bottom Base Plate
+      const botGeo = new THREE.ExtrudeGeometry(makeChamferShape(size, size, chamf), {
+        depth: plateBotH,
+        bevelEnabled: true,
+        bevelThickness: 0.8,
+        bevelSize: 0.8,
+        bevelSegments: 1,
+      });
+      botGeo.rotateX(-Math.PI / 2);
+      const botMesh = new THREE.Mesh(botGeo, plateMat);
+      botMesh.position.y = 0.8;
+      orbitalGroup.add(botMesh);
+
+      // 2. Kinematic 4-Tray Swing-Out Math (Working-prototype 0-deg pressure-angle collinear cam-slot)
+      const pinMargin = 7.0;
+      const pivX = pinMargin;
+      const pivY = half - pinMargin;
+      const basePinX = half - pinMargin;
+      const basePinY = half - pinMargin;
+      const openRad = THREE.MathUtils.degToRad(orbitalOpenAngle);
+      const ang = -openRad;
+
+      const pxRot = pivX * Math.cos(ang) - pivY * Math.sin(ang);
+      const pyRot = pivX * Math.sin(ang) + pivY * Math.cos(ang);
+      const vx = basePinX - pxRot;
+      const vy = basePinY - pyRot;
+      const trayRot = Math.atan2(vy, vx);
+
+      const buildSingleTray = () => {
+        const tGroup = new THREE.Group();
+        const cx = trayGap / 2 + trayXY / 2;
+        const cz = -(trayGap / 2 + trayXY / 2); // OpenSCAD +Y maps to Three.js -Z
+
+        // Solid tray floor
+        const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(trayXY, trayFloor, trayXY), trayMat);
+        floorMesh.position.set(cx, trayFloor / 2, cz);
+        tGroup.add(floorMesh);
+
+        // 4 Outer Walls
+        const wallH = orbitalDepth;
+        const wallY = trayFloor + wallH / 2;
+        const wN = new THREE.Mesh(new THREE.BoxGeometry(trayXY, wallH, trayWall), trayMat);
+        wN.position.set(cx, wallY, -(trayGap / 2 + trayWall / 2));
+        const wS = wN.clone();
+        wS.position.set(cx, wallY, -(trayGap / 2 + trayXY - trayWall / 2));
+        const wW = new THREE.Mesh(new THREE.BoxGeometry(trayWall, wallH, trayXY - trayWall * 2), trayMat);
+        wW.position.set(trayGap / 2 + trayWall / 2, wallY, cz);
+        const wE = wW.clone();
+        wE.position.set(trayGap / 2 + trayXY - trayWall / 2, wallY, cz);
+        tGroup.add(wN, wS, wW, wE);
+
+        // Optional Internal Fused Divider (Split 2-Bin along X axis, matching OpenSCAD)
+        if (orbitalDividers >= 2) {
+          const d1 = new THREE.Mesh(new THREE.BoxGeometry(trayXY - trayWall * 2, wallH - 1.5, 1.6), trayMat);
+          d1.position.set(cx, trayFloor + (wallH - 1.5) / 2, cz);
+          tGroup.add(d1);
+        }
+
+        return tGroup;
+      };
+
+      [0, 90, 180, 270].forEach((deg) => {
+        const quadGroup = new THREE.Group();
+        quadGroup.rotation.y = THREE.MathUtils.degToRad(deg);
+
+        const pivotGroup = new THREE.Group();
+        pivotGroup.position.set(pxRot, zTrayBot, -pyRot);
+        pivotGroup.rotation.y = trayRot;
+
+        const trayMesh = buildSingleTray();
+        trayMesh.position.set(-pivX, 0, pivY);
+        pivotGroup.add(trayMesh);
+
+        quadGroup.add(pivotGroup);
+        orbitalGroup.add(quadGroup);
+      });
+
+      // 3. Top Lid + Recessed Tactical Frame + Optional Text + 8-Flute Knurled Knob
+      const lidGroup = new THREE.Group();
+      lidGroup.position.y = zLidBot;
+      lidGroup.rotation.y = -openRad;
+
+      const topGeo = new THREE.ExtrudeGeometry(makeChamferShape(size, size, chamf), {
+        depth: plateTopH,
+        bevelEnabled: true,
+        bevelThickness: 0.8,
+        bevelSize: 0.8,
+        bevelSegments: 1,
+      });
+      topGeo.rotateX(-Math.PI / 2);
+      const topMesh = new THREE.Mesh(topGeo, plateMat);
+      topMesh.position.y = 0.8;
+      lidGroup.add(topMesh);
+
+      // 8-Flute Scalloped Knurled Knob (exact 2D ray-circle scalloped profile matching OpenSCAD)
+      const knobR = knobD / 2;
+      const fluteCenterR = knobR + 1.0;
+      const fluteR = 2.75;
+      const knobShape = new THREE.Shape();
+      const knobSegs = 128;
+      for (let i = 0; i <= knobSegs; i++) {
+        const theta = (i / knobSegs) * Math.PI * 2;
+        let r = knobR;
+        for (let f = 0; f < 8; f++) {
+          const fAng = (f * Math.PI * 2) / 8;
+          const dAng = theta - fAng;
+          const b = fluteCenterR * Math.cos(dAng);
+          const disc = b * b - (fluteCenterR * fluteCenterR - fluteR * fluteR);
+          if (disc > 0 && b > 0) {
+            const hitR = b - Math.sqrt(disc);
+            if (hitR < r) r = hitR;
+          }
+        }
+        const px = Math.cos(theta) * r;
+        const py = Math.sin(theta) * r;
+        if (i === 0) knobShape.moveTo(px, py);
+        else knobShape.lineTo(px, py);
+      }
+      knobShape.closePath();
+
+      const knobGeo = new THREE.ExtrudeGeometry(knobShape, {
+        depth: knobH - 1.5,
+        bevelEnabled: true,
+        bevelThickness: 1.5,
+        bevelSize: 1.0,
+        bevelSegments: 2,
+      });
+      knobGeo.rotateX(-Math.PI / 2);
+      const knobBody = new THREE.Mesh(knobGeo, accentMat);
+      knobBody.position.y = plateTopH + 1.6;
+      lidGroup.add(knobBody);
+
+      // Subtle concentric V-groove accent ring on top of knob
+      const grooveRingMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(activeOrbitalAccentColor.hex).multiplyScalar(0.55),
+        roughness: 0.75,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      });
+      const grooveRing = new THREE.Mesh(
+        new THREE.RingGeometry(knobD * 0.24, knobD * 0.28, 48),
+        grooveRingMat
+      );
+      grooveRing.rotation.x = -Math.PI / 2;
+      grooveRing.position.y = plateTopH + knobH + 1.65;
+      lidGroup.add(grooveRing);
+
+      // Optional Flush Lid Text Inlay
+      if (orbitalLidText.trim() !== '') {
+        const txtTex = createCargoLidTexture(orbitalLidText, activeOrbitalAccentColor.hex, orbitalLidFont, false);
+        const txtPlane = new THREE.Mesh(
+          new THREE.PlaneGeometry(size - 28, (size - knobD) * 0.42),
+          new THREE.MeshStandardMaterial({ map: txtTex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1 })
+        );
+        txtPlane.rotation.x = -Math.PI / 2;
+        txtPlane.position.set(0, plateTopH + 1.65, knobD / 2 + (half - knobD / 2) * 0.48);
+        lidGroup.add(txtPlane);
+      }
+
+      orbitalGroup.add(lidGroup);
+      group.add(orbitalGroup);
+
+      if (showDimensions) {
+        const wSprite = createDimensionSprite(`${size} × ${size} mm`);
+        wSprite.position.set(0, 8, half + 24);
+        group.add(wSprite);
+        const hSprite = createDimensionSprite(`${orbitalTotalHeightMm} mm ${t('dimH')}`);
+        hSprite.position.set(half + 32, orbitalTotalHeightMm / 2, 0);
+        group.add(hSprite);
+      }
+    }
   }, [
     activeTab,
     tiers,
     drawersPerTier,
+    benchLidStyle,
     enableAmmoLidBorder,
-    opening,
-    handlePos,
     width,
     depth,
     height,
     enableLabelSlot,
     labelWidth,
     labelHeight,
-    maxLabelWidth,
-    maxLabelHeight,
     labelFont,
     labels,
     drawerDividers,
     getDividerForDrawer,
     activeCasingColor,
     activeDrawerColor,
+    activeBenchLatchColor,
     explodedView,
     xrayMode,
     showDimensions,
     singleTierHeightMm,
+    totalStackedHeightMm,
     isOverP1SLimit,
     cargoWidth,
     cargoLength,
@@ -4146,19 +4846,28 @@ Date: ${new Date().toISOString()}
     ammoLidTitle,
     ammoLidFont,
     showAmmoRoundCount,
-    currentCalSpec
+    currentCalSpec,
+    orbitalSize,
+    orbitalDepth,
+    orbitalDividers,
+    orbitalLidText,
+    orbitalLidFont,
+    activeOrbitalPlateColor,
+    activeOrbitalTrayColor,
+    activeOrbitalAccentColor,
+    orbitalOpenAngle,
+    orbitalTotalHeightMm,
+    t
   ]);
 
   useEffect(() => {
-    const pivotSign = opening === 'Left' ? -1 : 1;
-    const maxSwingRad = THREE.MathUtils.degToRad(68);
     drawerPivotsRef.current.forEach((item) => {
       const isIndividuallyOpen = !!openDrawersMap[item.drawerKey];
-      const explodedFan = explodedView ? 0.35 + ((drawersPerTier - 1 - item.boxIndex) / Math.max(1, drawersPerTier)) * 0.45 : 0;
-      const ratio = Math.max(swingOpenAmount, isIndividuallyOpen ? 0.78 : 0, explodedFan);
-      item.targetAngle = pivotSign * ratio * maxSwingRad;
+      const explodedSlide = explodedView ? 0.35 + (item.boxIndex * 0.18) : 0;
+      const ratio = Math.max(swingOpenAmount, isIndividuallyOpen ? 0.92 : 0, explodedSlide);
+      item.targetZ = ratio * (item.maxPull || 95);
     });
-  }, [swingOpenAmount, openDrawersMap, explodedView, opening, drawersPerTier]);
+  }, [swingOpenAmount, openDrawersMap, explodedView, drawersPerTier]);
   // ADD SUCCESS VIEW HERE
   if (isSuccessPage) {
     return (
@@ -4167,15 +4876,15 @@ Date: ${new Date().toISOString()}
           <div className="w-16 h-16 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto text-2xl font-bold">
             ✓
           </div>
-          <h1 className="text-xl font-black text-white uppercase tracking-wider">Payment Successful!</h1>
+          <h1 className="text-xl font-black text-white uppercase tracking-wider">{t('paymentSuccessTitle')}</h1>
           <p className="text-xs text-[#94a3b8] leading-relaxed">
-            Thank you for your custom FieldMatrix order. Your payment has been processed successfully through Square, and your build specs have been logged for printing.
+            {t('paymentSuccessBody')}
           </p>
           <a
             href="/"
             className="block w-full py-2.5 rounded-lg bg-[#38bdf8] text-[#0b0f19] font-bold text-xs uppercase tracking-wider hover:bg-[#7dd3fc] transition-all"
           >
-            Create Another Matrix
+            {t('createAnotherMatrix')}
           </a>
         </div>
       </div>
@@ -4236,7 +4945,7 @@ Date: ${new Date().toISOString()}
                       const email = result.user.email;
 
                       // PUT YOUR EXACT ADMIN GMAIL ADDRESS HERE:
-                      const AUTHORIZED_ADMINS = ['info@glitchygrizzly.com']; 
+                      const AUTHORIZED_ADMINS = ['info@glitchygrizzly.com', 'info@field-matrix.ca'];
 
                       if (AUTHORIZED_ADMINS.includes(email)) {
                         setAdminUnlocked(true);
@@ -4253,13 +4962,26 @@ Date: ${new Date().toISOString()}
                   className="w-full py-2.5 rounded-lg bg-white text-slate-900 font-bold text-xs flex items-center justify-center gap-2 hover:bg-slate-100 transition-all shadow cursor-pointer"
                 >
                   <svg className="w-4 h-4" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                   </svg>
                   Sign in with Google (Admin)
                 </button>
+                {isLocalDevHost && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminUnlocked(true);
+                      setStatusBanner({ type: 'success', text: 'Local Dev Admin Unlocked (localhost)' });
+                    }}
+                    className="w-full py-2.5 rounded-lg bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold text-xs flex items-center justify-center gap-2 hover:bg-amber-500/30 transition-all cursor-pointer"
+                  >
+                    <Unlock size={14} />
+                    Dev Admin Bypass (Localhost Only)
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -4272,26 +4994,90 @@ Date: ${new Date().toISOString()}
                     <button
                       type="button"
                       onClick={() => toggleChannelMode(true)}
-                      className={`py-1.5 px-2 rounded text-xs font-bold border transition-all ${
-                        isEtsyMode
-                          ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
-                          : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
-                      }`}
+                      className={`py-1.5 px-2 rounded text-xs font-bold border transition-all ${isEtsyMode
+                        ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
+                        : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
+                        }`}
                     >
                       Etsy Preset Mode (?source=etsy)
                     </button>
                     <button
                       type="button"
                       onClick={() => toggleChannelMode(false)}
-                      className={`py-1.5 px-2 rounded text-xs font-bold border transition-all ${
-                        !isEtsyMode
-                          ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
-                          : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
-                      }`}
+                      className={`py-1.5 px-2 rounded text-xs font-bold border transition-all ${!isEtsyMode
+                        ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                        : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
+                        }`}
                     >
                       Direct Custom Mode (Square)
                     </button>
                   </div>
+
+                  {isEtsyMode && (
+                    <div className="pt-2 border-t border-[#1e293b] space-y-2">
+                      <div className="text-[10px] font-bold text-[#fda4af] uppercase tracking-wider">
+                        Etsy Buyer View Simulator (Locked Links)
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { label: 'All Tabs', slug: null },
+                          { label: '/bench', slug: 'bench' },
+                          { label: '/cargo', slug: 'cargo' },
+                          { label: '/orbital', slug: 'orbital' },
+                        ].map((item) => {
+                          const isSelected = lockedProductSlug === item.slug && !lockedAmmoCategory;
+                          return (
+                            <button
+                              key={item.label}
+                              type="button"
+                              onClick={() => {
+                                setLockedProductSlug(item.slug);
+                                setLockedAmmoCategory(null);
+                                if (item.slug) setActiveTab(item.slug);
+                              }}
+                              className={`py-1 px-1.5 rounded text-[10px] font-bold border transition-all ${isSelected
+                                ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
+                                : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                }`}
+                            >
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="text-[9px] text-[#94a3b8] uppercase tracking-wider">
+                        Ammo Category Locks (/ammo?cal=…)
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { label: 'Rimfire', cat: 'Rimfire', calId: '22lr' },
+                          { label: 'Pistol', cat: 'Pistol', calId: '9mm' },
+                          { label: 'Rifle', cat: 'Rifle', calId: '308win' },
+                          { label: 'Shotgun', cat: 'Shotgun', calId: '12ga' },
+                        ].map((item) => {
+                          const isSelected = lockedProductSlug === 'ammo' && lockedAmmoCategory === item.cat;
+                          return (
+                            <button
+                              key={item.cat}
+                              type="button"
+                              onClick={() => {
+                                setActiveTab('ammo');
+                                setLockedProductSlug('ammo');
+                                setLockedAmmoCategory(item.cat);
+                                handleSelectAmmoCaliber(item.calId);
+                              }}
+                              className={`py-1 px-1.5 rounded text-[10px] font-bold border transition-all ${isSelected
+                                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                }`}
+                            >
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -4352,14 +5138,15 @@ Date: ${new Date().toISOString()}
                 </h3>
                 <p className="text-[11px] text-[#94a3b8]">
                   {isEtsyMode
-                    ? `Select the "${
-                        activeTab === 'bench'
-                          ? sizePreset
-                          : activeTab === 'ammo'
-                          ? `${ammoTotalRounds} Rds (${currentCalSpec.short})`
+                    ? `${t('modalEtsySubPrefix')} "${activeTab === 'bench'
+                      ? sizePreset
+                      : activeTab === 'ammo'
+                        ? `${ammoTotalRounds} ${t('rdsLabel')} (${currentCalSpec.short})`
+                        : activeTab === 'orbital'
+                          ? orbitalTierName
                           : cargoPreset
-                      }" option on Etsy and paste your Design Code in the personalization box.`
-                    : `Copy your Design Code and proceed to Square Checkout to complete your custom order.`}
+                    }" ${t('modalEtsySubSuffix')}`
+                    : t('modalDirectSub')}
                 </p>
               </div>
               <button onClick={() => setShowModal(false)} className="text-[#94a3b8] hover:text-white text-sm font-bold px-2">
@@ -4372,17 +5159,15 @@ Date: ${new Date().toISOString()}
                 <div className="flex gap-2">
                   <button
                     onClick={() => setModalTab('spec')}
-                    className={`pb-2 px-3 text-xs font-bold border-b-2 transition-colors ${
-                      modalTab === 'spec' ? 'border-[#38bdf8] text-[#38bdf8]' : 'border-transparent text-[#94a3b8]'
-                    }`}
+                    className={`pb-2 px-3 text-xs font-bold border-b-2 transition-colors ${modalTab === 'spec' ? 'border-[#38bdf8] text-[#38bdf8]' : 'border-transparent text-[#94a3b8]'
+                      }`}
                   >
-                    Customer Spec Summary
+                    {lang === 'fr' ? 'Résumé de configuration' : 'Customer Spec Summary'}
                   </button>
                   <button
                     onClick={() => setModalTab('scad')}
-                    className={`pb-2 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${
-                      modalTab === 'scad' ? 'border-[#f43f5e] text-[#fecdd3]' : 'border-transparent text-[#94a3b8]'
-                    }`}
+                    className={`pb-2 px-3 text-xs font-bold border-b-2 flex items-center gap-1.5 transition-colors ${modalTab === 'scad' ? 'border-[#f43f5e] text-[#fecdd3]' : 'border-transparent text-[#94a3b8]'
+                      }`}
                   >
                     <Code size={13} /> Admin OpenSCAD (.scad)
                   </button>
@@ -4393,14 +5178,23 @@ Date: ${new Date().toISOString()}
                     <span className="text-[10px] text-[#94a3b8] mr-1">Export Part:</span>
                     {(activeTab === 'ammo'
                       ? [
-                          { id: 'full', label: 'All Parts Laid Out' },
-                          { id: 'base_only', label: 'Base Shell' },
-                          { id: 'lid_only', label: 'Vault Lid (Print Upside-Down)' },
-                          { id: 'text_only', label: 'Lid Inlay (Text & Border)' },
-                          { id: 'tray_only', label: 'Standing Tray' },
-                          { id: 'handle_only', label: 'T-Handle (Flat)' },
-                          { id: 'latch_only', label: 'Cam Latches (Flat)' },
-                          { id: 'tpu_pad', label: 'TPU Rattle Pad (5.5mm)' }
+                        { id: 'full', label: 'All Parts Laid Out' },
+                        { id: 'base_only', label: 'Base Shell' },
+                        { id: 'lid_only', label: 'Vault Lid (Print Upside-Down)' },
+                        { id: 'text_only', label: 'Lid Inlay (Text & Border)' },
+                        { id: 'tray_only', label: 'Standing Tray' },
+                        { id: 'handle_only', label: 'T-Handle (Flat)' },
+                        { id: 'latch_only', label: 'Cam Latches (Flat)' },
+                        { id: 'tpu_pad', label: 'TPU Rattle Pad (5.5mm)' }
+                      ]
+                      : activeTab === 'bench'
+                        ? [
+                          { id: 'full', label: 'Entire Model (Multi-Color)' },
+                          { id: 'shell_only', label: 'Tier Shell (.scad)' },
+                          { id: 'drawer_only', label: 'Drawer + Grid (.scad)' },
+                          { id: 'lid_only', label: `Top Lid (Style ${benchLidStyle})` },
+                          { id: 'latch_only', label: 'Cam-Latch (.scad)' },
+                          { id: 'label_only', label: 'Slide-In Labels (.scad)' }
                         ]
                         : [
                           { id: 'full', label: 'Full 3MF' },
@@ -4413,11 +5207,10 @@ Date: ${new Date().toISOString()}
                       <button
                         key={m.id}
                         onClick={() => setScadExportMode(m.id)}
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${
-                          scadExportMode === m.id
-                            ? 'bg-[#f43f5e] text-white'
-                            : 'bg-[#151e31] text-[#94a3b8] hover:text-white border border-[#1e293b]'
-                        }`}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition-colors ${scadExportMode === m.id
+                          ? 'bg-[#f43f5e] text-white'
+                          : 'bg-[#151e31] text-[#94a3b8] hover:text-white border border-[#1e293b]'
+                          }`}
                       >
                         {m.label}
                       </button>
@@ -4429,16 +5222,211 @@ Date: ${new Date().toISOString()}
 
             {adminUnlocked && currentProductMeta.hasOpenScadGenerator && modalTab === 'scad' && (
               <div className="px-5 py-3 min-h-[44px] flex-shrink-0 bg-[#090d16] border-b border-[#1e293b] text-[11px] font-mono text-[#38bdf8] break-all leading-relaxed">
-                Save Filename: <span className="text-white">{activeTab === 'ammo' ? getAmmoScadFilename(scadExportMode) : getCargoScadFilename(scadExportMode)}</span>
+                Save Filename:{' '}
+                <span className="text-white">
+                  {activeTab === 'ammo'
+                    ? getAmmoScadFilename(scadExportMode)
+                    : activeTab === 'bench'
+                      ? getBenchScadFilename(scadExportMode)
+                      : activeTab === 'orbital' ? getOrbitalScadFilename(scadExportMode)
+                        : getCargoScadFilename(scadExportMode)}
+                </span>
               </div>
             )}
 
             <div className="p-4 overflow-y-auto flex-1 bg-[#0b0f19] m-4 rounded-lg border border-[#1e293b]">
-              <pre className="text-xs font-mono text-[#e2e8f0] whitespace-pre-wrap leading-relaxed">
-                {adminUnlocked && currentProductMeta.hasOpenScadGenerator && modalTab === 'scad'
-                  ? (activeTab === 'ammo' ? generateAmmoMatrixScad(scadExportMode) : generateScadCode(scadExportMode))
-                  : generateSpecSheet()}
-              </pre>
+              {adminUnlocked && currentProductMeta.hasOpenScadGenerator && modalTab === 'scad' ? (
+                <pre className="text-xs font-mono text-[#e2e8f0] whitespace-pre-wrap leading-relaxed">
+                  {activeTab === 'ammo'
+                    ? generateAmmoMatrixScad(scadExportMode)
+                    : activeTab === 'bench'
+                      ? generateBenchV2ScadFromApp(scadExportMode)
+                      : activeTab === 'orbital'
+                        ? generateOrbitalScadFromApp(scadExportMode)
+                        : generateScadCode(scadExportMode)}
+                </pre>
+              ) : isEtsyMode || adminUnlocked ? (
+                <pre className="text-xs font-mono text-[#e2e8f0] whitespace-pre-wrap leading-relaxed">
+                  {generateSpecSheet()}
+                </pre>
+              ) : (() => {
+                const toIn = (mm) => (mm / 25.4).toFixed(1);
+                const dims =
+                  activeTab === 'bench'
+                    ? { w: width, d: depth, h: totalStackedHeightMm }
+                    : activeTab === 'ammo'
+                      ? { w: ammoShellX, d: ammoShellY, h: ammoShellZ }
+                      : activeTab === 'orbital' ? { w: orbitalSize, d: orbitalSize, h: orbitalTotalHeightMm }
+                        : { w: cargoWidth, d: cargoLength, h: cargoHeight * 2 };
+
+                const lidStyleNames = {
+                  0: t('lidName0'),
+                  1: t('lidName1'),
+                  2: t('lidName2'),
+                  3: t('lidName3'),
+                };
+
+                const colorChips =
+                  activeTab === 'bench'
+                    ? [
+                      { label: t('partShellsLid'), color: activeCasingColor },
+                      ...(tiers > 0 ? [{ label: t('partDrawers'), color: activeDrawerColor }] : []),
+                      { label: t('partAccents'), color: activeBenchLatchColor },
+                    ]
+                    : activeTab === 'ammo'
+                      ? [
+                        { label: t('partBaseShell'), color: activeAmmoBaseColor },
+                        { label: t('partVaultLid'), color: activeAmmoLidColor },
+                        { label: t('partAmmoTray'), color: activeAmmoTrayColor },
+                        { label: t('partLatchesInlay'), color: activeAmmoLatchColor },
+                      ]
+                      : activeTab === 'orbital'
+                        ? [
+                          { label: t('partPlates'), color: activeOrbitalPlateColor },
+                          { label: t('part4Trays'), color: activeOrbitalTrayColor },
+                          { label: t('partKnobInlay'), color: activeOrbitalAccentColor },
+                        ]
+                        : [
+                          { label: t('partBody'), color: activeCargoBoxColor },
+                          { label: t('partLidInlay'), color: activeCargoTextColor },
+                          { label: t('partLatches'), color: activeCargoLatchColor },
+                        ];
+
+                return (
+                  <div className="space-y-4 text-xs text-[#e2e8f0]">
+                    {/* Top Summary Banner */}
+                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#1e293b]">
+                      <div>
+                        <div className="text-sm font-black text-white uppercase tracking-wide">
+                          {currentProductMeta.name}
+                        </div>
+                        <div className="text-[11px] text-[#94a3b8] mt-0.5">
+                          {activeTab === 'bench'
+                            ? tiers === 0
+                              ? `${t('standaloneLid')} • ${lidStyleNames[benchLidStyle]}`
+                              : `${sizePreset} • ${tiers} ${tiers === 1 ? t('tierSingular') : t('tierPlural')} (${tiers * drawersPerTier} ${t('drawersWord')})`
+                            : activeTab === 'ammo'
+                              ? `${currentCalSpec.name} • ${ammoTotalRounds} ${t('roundsWord')} (${clampedAmmoCols}×${clampedAmmoRows})`
+                              : activeTab === 'orbital'
+                                ? `${orbitalTierName} • ${t('trays4')} (${orbitalDepth} mm)`
+                                : `${cargoPreset} ${t('caseWord')} • ${t('gridWord')} ${cargoCompX}×${cargoCompY} (${cargoCompX * cargoCompY} ${t('compartmentsWord')})`}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-lg font-black text-[#38bdf8]">
+                          ${calculatePrice().toFixed(2)}
+                        </div>
+                        <div className="text-[10px] font-mono text-[#64748b]">
+                          Ref: {designCode}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Dimensions & Specs Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="p-3 rounded-lg bg-[#111827] border border-[#1e293b]">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#38bdf8] mb-1">
+                          {t('assembledDimensions')}
+                        </div>
+                        <div className="font-mono font-bold text-white">
+                          {dims.w} × {dims.d} × {dims.h} mm
+                        </div>
+                        <div className="text-[11px] text-[#94a3b8] mt-0.5">
+                          {toIn(dims.w)}{t('inchUnit')} {t('dimW')} × {toIn(dims.d)}{t('inchUnit')} {t('dimD')} × {toIn(dims.h)}{t('inchUnit')} {t('dimH')}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-[#111827] border border-[#1e293b]">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#38bdf8] mb-1">
+                          {t('buildDetails')}
+                        </div>
+                        {activeTab === 'bench' ? (
+                          <div className="space-y-0.5 text-[11px] text-[#cbd5e1]">
+                            <div>{t('topLidLabel')} <span className="text-white font-semibold">{lidStyleNames[benchLidStyle]}</span></div>
+                            <div>{t('labelsColon')} <span className="text-white font-semibold">{enableLabelSlot && tiers > 0 ? t('slideInEmbossed') : t('noneWord')}</span></div>
+                          </div>
+                        ) : activeTab === 'ammo' ? (
+                          <div className="space-y-0.5 text-[11px] text-[#cbd5e1]">
+                            <div>{t('lidTextColon')} <span className="text-white font-semibold">{ammoLidTitle.trim() || `(${t('noneWord')})`}</span></div>
+                            <div>{t('roundCountColon')} <span className="text-white font-semibold">{showAmmoRoundCount ? `${ammoTotalRounds} ${t('rdsShort')}` : t('hiddenWord')}</span></div>
+                          </div>
+                        ) : activeTab === 'orbital' ? (
+                          <div className="space-y-0.5 text-[11px] text-[#cbd5e1]">
+                            <div>{t('lidTextColon')} <span className="text-white font-semibold">{orbitalLidText.trim() || `(${t('noneWord')})`}</span></div>
+                            <div>{t('orbitalDividersTitle').replace('2. ', '')}: <span className="text-white font-semibold">{orbitalDividers === 2 ? t('split2Bin') : t('open1Bin')}</span></div>
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5 text-[11px] text-[#cbd5e1]">
+                            <div>{t('lidTextColon')} <span className="text-white font-semibold">{cargoText.trim() || `(${t('noneWord')})`}</span></div>
+                            <div>{t('borderInlayColon')} <span className="text-white font-semibold">{cargoBorder ? t('yesWord') : t('noWord')}</span></div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* PETG Color Palette Summary */}
+                    <div className="p-3 rounded-lg bg-[#111827] border border-[#1e293b]">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#38bdf8] mb-2">
+                        {t('selectedPetgColors')}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {colorChips.map((chip) => (
+                          <div
+                            key={chip.label}
+                            className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#0b0f19] border border-[#1e293b]"
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
+                              style={{ backgroundColor: chip.color?.hex }}
+                            />
+                            <div>
+                              <div className="text-[9px] text-[#94a3b8] leading-none">{chip.label}</div>
+                              <div className="text-[11px] font-semibold text-white leading-tight mt-0.5">
+                                {colorName(chip.color)}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Bench Drawer Labels & Grids Quick-Check */}
+                    {activeTab === 'bench' && tiers > 0 && (
+                      <div className="p-3 rounded-lg bg-[#111827] border border-[#1e293b]">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#38bdf8] mb-2">
+                          {t('drawerGridsLabels')}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {Array.from({ length: tiers }).map((_, tRev) => {
+                            const tierIdx = tiers - 1 - tRev;
+                            return Array.from({ length: drawersPerTier }).map((__, b) => {
+                              const key = `tier_${tierIdx}_box_${b}`;
+                              const div = getDividerForDrawer(tierIdx, b);
+                              const lbl = enableLabelSlot ? (labels[key] || '').trim() : '';
+                              return (
+                                <div
+                                  key={key}
+                                  className="flex items-center justify-between px-2.5 py-1.5 rounded bg-[#0b0f19] border border-[#1e293b] text-[11px]"
+                                >
+                                  <span className="text-[#94a3b8]">
+                                    T{tierIdx + 1}·B{b + 1}:{' '}
+                                    <span className="text-white font-semibold">
+                                      {lbl || t('blankWord')}
+                                    </span>
+                                  </span>
+                                  <span className="font-mono text-[10px] text-[#38bdf8]">
+                                    {div.h}×{div.v}
+                                  </span>
+                                </div>
+                              );
+                            });
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="px-5 py-3.5 bg-[#0f172a] border-t border-[#1e293b] flex flex-wrap items-center justify-between gap-2">
@@ -4446,8 +5434,14 @@ Date: ${new Date().toISOString()}
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(
-                        activeTab === 'ammo' ? generateAmmoMatrixScad(scadExportMode) : generateScadCode(scadExportMode)
+                      safeCopyText(
+                        activeTab === 'ammo'
+                          ? generateAmmoMatrixScad(scadExportMode)
+                          : activeTab === 'bench'
+                            ? generateBenchV2ScadFromApp(scadExportMode)
+                            : activeTab === 'orbital'
+                              ? generateOrbitalScadFromApp(scadExportMode)
+                              : generateScadCode(scadExportMode)
                       );
                       setScadCopied(true);
                       setTimeout(() => setScadCopied(false), 2000);
@@ -4458,17 +5452,17 @@ Date: ${new Date().toISOString()}
                     {scadCopied ? 'Copied .SCAD!' : 'Copy .SCAD Code'}
                   </button>
                   <button
-                    onClick={() => (activeTab === 'ammo' ? handleDownloadScad() : downloadScadFile(scadExportMode))}
+                    onClick={handleDownloadScad}
                     className="px-3.5 py-2 rounded-lg bg-[#38bdf8] text-[#0b0f19] font-bold text-xs flex items-center gap-1.5"
                   >
                     <Download size={14} /> Download {scadExportMode.toUpperCase()} .SCAD
                   </button>
                 </div>
-              ) : (
+              ) : isEtsyMode || adminUnlocked ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(designCode);
+                      safeCopyText(designCode);
                       saveDesignToFirestore(designCode);
                       setCodeCopied(true);
                       setTimeout(() => setCodeCopied(false), 2500);
@@ -4476,46 +5470,53 @@ Date: ${new Date().toISOString()}
                     className="px-3.5 py-2 rounded-lg bg-[#38bdf8]/15 border border-[#38bdf8]/50 hover:bg-[#38bdf8]/25 text-[#38bdf8] font-bold text-xs flex items-center gap-1.5"
                   >
                     {codeCopied ? <CheckCircle size={15} className="text-emerald-400" /> : <Copy size={15} />}
-                    {codeCopied ? `Copied Code (${designCode})!` : `Copy Code: ${designCode}`}
+                    {codeCopied ? `${t('copiedCode')} (${designCode})!` : `${t('copyCode')}: ${designCode}`}
                   </button>
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(generateSpecSheet());
+                      safeCopyText(generateSpecSheet());
                       setCopied(true);
                       setTimeout(() => setCopied(false), 2000);
                     }}
                     className="px-3.5 py-2 rounded-lg bg-[#1e293b] hover:bg-[#334155] text-white font-bold text-xs flex items-center gap-1.5"
                   >
                     {copied ? <CheckCircle size={15} className="text-emerald-400" /> : <Copy size={15} />}
-                    {copied ? 'Copied Full Spec!' : 'Copy Spec Sheet'}
+                    {copied ? t('copiedSpec') : t('copySpec')}
                   </button>
                 </div>
-              )}
+
+              ) : null}
 
               {isEtsyMode ? (
                 <div className="flex flex-col items-end gap-2 w-full sm:w-auto">
                   <a
-                    href={currentProductMeta.etsyUrl}
+                    href={
+                      activeTab === 'ammo'
+                        ? (currentProductMeta.etsyUrlsByCategory?.[currentCalSpec?.category] || currentProductMeta.etsyUrl)
+                        : currentProductMeta.etsyUrl
+                    }
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={handleCheckoutActionClick}
                     className="px-5 py-2 rounded-lg bg-[#f43f5e] hover:bg-[#fb7185] text-white font-bold text-xs flex items-center gap-1.5"
                   >
                     {codeCopied
-                      ? `Code Copied! Select "${
-                          activeTab === 'bench'
-                            ? sizePreset
-                            : activeTab === 'ammo'
-                            ? `${ammoTotalRounds} Rds (${currentCalSpec.short})`
+                      ? `${t('codeCopiedSelectOnEtsy')} "${activeTab === 'bench'
+                        ? sizePreset
+                        : activeTab === 'ammo'
+                          ? `${ammoTotalRounds} Rds (${currentCalSpec.short})`
+                          : activeTab === 'orbital'
+                            ? orbitalTierName
                             : cargoPreset
-                        }" on Etsy`
-                      : `Copy Code & Finish on Etsy (${
-                          activeTab === 'bench'
-                            ? sizePreset
-                            : activeTab === 'ammo'
-                            ? `${ammoTotalRounds} Rds`
+                      }" ${t('onEtsy')}`
+                      : `${t('copyAndFinishEtsy')} (${activeTab === 'bench'
+                        ? sizePreset
+                        : activeTab === 'ammo'
+                          ? `${ammoTotalRounds} Rds`
+                          : activeTab === 'orbital'
+                            ? orbitalTierName
                             : cargoPreset
-                        })`}{' '}
+                      })`}{' '}
                     <ExternalLink size={14} />
                   </a>
 
@@ -4523,8 +5524,8 @@ Date: ${new Date().toISOString()}
                   <div className="flex items-start gap-2 w-full text-xs text-slate-400 bg-slate-800/50 p-2.5 rounded-lg border border-slate-700/50">
                     <span className="text-blue-400 text-sm leading-none">💡</span>
                     <p>
-                      <strong className="text-slate-300">Ordering multiple different builds on Etsy?</strong><br />
-                      Copy this code, add it to your Etsy cart, then come back here to design your next one. We'll generate a fresh code for each new item!
+                      <strong className="text-slate-300">{t('etsyMultiTitle')}</strong><br />
+                      {t('etsyMultiBody')}
                     </p>
                   </div>
                 </div>
@@ -4533,7 +5534,7 @@ Date: ${new Date().toISOString()}
                   {/* Mini Cart Summary Pills (shows when 1 or more items are in the cart) */}
                   {cart.length > 0 && (
                     <div className="flex flex-wrap items-center justify-end gap-1.5 bg-slate-900/90 border border-slate-700 px-3 py-1.5 rounded-lg text-xs text-slate-200 shadow-md">
-                      <span className="font-semibold text-slate-400 mr-1">Cart:</span>
+                      <span className="font-semibold text-slate-400 mr-1">{t('cartColon')}</span>
                       {cart.map((item) => (
                         <div
                           key={item.designCode}
@@ -4545,7 +5546,7 @@ Date: ${new Date().toISOString()}
                             type="button"
                             onClick={() => handleUpdateCartQty(item.designCode, -1)}
                             className="px-1.5 hover:bg-slate-700 rounded text-slate-300 font-bold"
-                            title="Decrease quantity"
+                            title={t('decreaseQty')}
                           >
                             -
                           </button>
@@ -4554,7 +5555,7 @@ Date: ${new Date().toISOString()}
                             type="button"
                             onClick={() => handleUpdateCartQty(item.designCode, 1)}
                             className="px-1.5 hover:bg-slate-700 rounded text-slate-300 font-bold"
-                            title="Increase quantity"
+                            title={t('increaseQty')}
                           >
                             +
                           </button>
@@ -4570,7 +5571,7 @@ Date: ${new Date().toISOString()}
                       onClick={handleAddToCart}
                       className="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow"
                     >
-                      + Add Current Build (${calculatePrice().toFixed(2)})
+                      {t('addCurrentBuild')} (${calculatePrice().toFixed(2)})
                     </button>
 
                     <button
@@ -4580,12 +5581,12 @@ Date: ${new Date().toISOString()}
                       className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold flex items-center gap-2 transition-all shadow-lg"
                     >
                       {isCheckingOut
-                        ? 'Redirecting to Square...'
+                        ? t('redirectingSquare')
                         : cart.length > 0
-                        ? `Checkout Cart (${cart.reduce((s, i) => s + i.quantity, 0)} items — $${cart
+                          ? `${t('checkoutCart')} (${cart.reduce((s, i) => s + i.quantity, 0)} ${cart.reduce((s, i) => s + i.quantity, 0) === 1 ? t('item') : t('items')} — $${cart
                             .reduce((s, i) => s + i.price * i.quantity, 0)
                             .toFixed(2)})`
-                        : `Buy Current Build ($${calculatePrice().toFixed(2)})`}{' '}
+                          : `${t('buyCurrentBuild')} ($${calculatePrice().toFixed(2)})`}{' '}
                       <ExternalLink size={14} />
                     </button>
                   </div>
@@ -4611,45 +5612,81 @@ Date: ${new Date().toISOString()}
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-black tracking-wider text-sm text-white uppercase">
-                    FieldMatrix 3D
+                    Field Matrix 3D
                   </span>
                   {isEtsyMode && (
                     <span className="px-1.5 py-0.5 rounded bg-[#3b1526] border border-[#f43f5e]/50 text-[9px] font-bold text-[#fecdd3] uppercase">
-                      Etsy Customizer
+                      {t('etsyBadge')}
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-[#38bdf8] font-medium">
-                  Glitchy Grizzly • <span className="text-[#94a3b8]">You configure your Matrix. We print &amp; ship.</span>
+                  <a
+                    href="https://www.field-matrix.ca"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline"
+                  >
+                    Field Matrix
+                  </a>{' '}
+                  • <span className="text-[#94a3b8]">{t('tagline')}</span>
                 </p>
               </div>
             </div>
 
-            {adminUnlocked && (
-              <button
-                onClick={() => setAdminMode(true)}
-                className="px-3 py-1.5 bg-slate-800 text-amber-400 rounded-lg shadow hover:bg-slate-700 transition border border-amber-500/40 flex items-center gap-1.5 text-xs font-medium"
-              >
-                <span>🔑</span>
-                <span>Admin</span>
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* EN | FR Language Toggle */}
+              <div className="inline-flex rounded-lg bg-[#090d16] border border-[#1e293b] p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => toggleLang('en')}
+                  className={`px-1.5 py-1 rounded transition-colors ${lang === 'en' ? 'bg-[#38bdf8] text-[#0b0f19]' : 'text-[#94a3b8] hover:text-white'}`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleLang('fr')}
+                  className={`px-1.5 py-1 rounded transition-colors ${lang === 'fr' ? 'bg-[#38bdf8] text-[#0b0f19]' : 'text-[#94a3b8] hover:text-white'}`}
+                >
+                  FR
+                </button>
+              </div>
+
+              {adminUnlocked && (
+                <button
+                  onClick={() => setAdminMode(true)}
+                  className="px-2.5 py-1.5 bg-slate-800 text-amber-400 rounded-lg shadow hover:bg-slate-700 transition border border-amber-500/40 flex items-center gap-1 text-xs font-medium"
+                >
+                  <span>🔑</span>
+                  <span>Admin</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* DYNAMIC PRODUCT CATALOG SELECTOR */}
-          {!window.location.pathname.match(/^\/(cargo|ammo|bench)$/) && (
+          {!lockedProductSlug && (
             <div className="grid grid-cols-2 gap-1.5 bg-[#090d16] p-1 rounded-lg border border-[#1e293b] mt-2.5">
               {Object.values(PRODUCT_CATALOG).map((prod) => (
                 <button
                   key={prod.id}
                   onClick={() => setActiveTab(prod.id)}
-                  className={`flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-all ${
-                    activeTab === prod.id
-                      ? 'bg-[#1e293b] text-[#38bdf8] border border-[#38bdf8]/40'
-                      : 'text-[#94a3b8] hover:text-white'
-                  }`}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-[11px] font-semibold whitespace-nowrap transition-all ${activeTab === prod.id
+                    ? 'bg-[#1e293b] text-[#38bdf8] border border-[#38bdf8]/40'
+                    : 'text-[#94a3b8] hover:text-white'
+                    }`}
                 >
-                  {prod.id === 'bench' ? <Sliders size={13} /> : prod.id === 'ammo' ? <Shield size={13} className="text-amber-400" /> : <Box size={13} />} {prod.name}
+                  {prod.id === 'bench' ? (
+                    <Sliders size={13} />
+                  ) : prod.id === 'ammo' ? (
+                    <Shield size={13} className="text-amber-400" />
+                  ) : prod.id === 'orbital' ? (
+                    <Disc size={13} className="text-emerald-400" />
+                  ) : (
+                    <Box size={13} />
+                  )}{' '}
+                  {prod.name.replace('The ', '')}
                 </button>
               ))}
             </div>
@@ -4663,22 +5700,21 @@ Date: ${new Date().toISOString()}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-[#94a3b8] px-0.5">
                   <span className="font-bold uppercase tracking-wider text-[#38bdf8]">
-                    {isEtsyMode ? 'Select Etsy Size Tier:' : 'Preset Starting Sizes:'}
+                    {isEtsyMode ? t('selectEtsyTier') : t('presetStartingSizes')}
                   </span>
                   <span className="text-[#fecdd3] font-semibold">
-                    {BENCH_PRESETS[sizePreset]?.summary || 'Custom Size'}
+                    {BENCH_PRESETS[sizePreset] ? t(`benchPreset${sizePreset}`) : t('customBuild')}
                   </span>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-5 gap-1.5">
                   {Object.keys(BENCH_PRESETS).map((presetKey) => (
                     <button
                       key={presetKey}
                       onClick={() => applyBenchPreset(presetKey)}
-                      className={`py-1.5 px-2 rounded-lg border text-xs font-bold transition-all ${
-                        sizePreset === presetKey
-                          ? 'bg-[#3b1526] border-[#f43f5e]/80 text-[#fecdd3] shadow'
-                          : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
-                      }`}
+                      className={`py-1.5 px-1 rounded-lg border text-xs font-bold transition-all ${sizePreset === presetKey
+                        ? 'bg-[#3b1526] border-[#f43f5e]/80 text-[#fecdd3] shadow'
+                        : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                        }`}
                     >
                       {presetKey}
                     </button>
@@ -4686,385 +5722,413 @@ Date: ${new Date().toISOString()}
                 </div>
               </div>
 
-              {/* CONFIGURATION */}
+              {/* V2 CONFIGURATION: LID STYLE, COLUMNS, TIER HEIGHT */}
               <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl">
                 <button
                   onClick={() => toggleSection('config')}
                   className="w-full px-3.5 py-2.5 flex items-center justify-between text-[11px] font-bold tracking-widest uppercase text-[#38bdf8] border-b border-[#1e293b]"
                 >
                   <span className="flex items-center gap-1.5">
-                    <Sliders size={13} /> {isEtsyMode ? 'Hardware Orientation' : 'Configuration & Dimensions'}
+                    <Sliders size={13} /> {t('benchArch')}
                   </span>
                   {openSections.config ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
                 {openSections.config && (
                   <div className="p-3.5 space-y-3.5">
-                    {/* Opening & Handle Orientation (Available in BOTH Etsy & Direct Modes) */}
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">Opening Side</span>
-                      <div className="grid grid-cols-2 gap-1 bg-[#090d16] p-0.5 rounded-md border border-[#1e293b]">
-                        {['Right', 'Left'].map((dir) => (
+                    {/* 1. BUILD MODE SELECTOR (VISIBLE IN BOTH ETSY & DIRECT MODES!) */}
+                    <div>
+                      <div className="text-xs font-semibold mb-1.5 text-[#38bdf8]">
+                        {t('selectBuildType')}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          {
+                            id: 'stack',
+                            label: t('fullStack'),
+                            active: tiers > 0 && benchLidStyle > 0,
+                            onClick: () => {
+                              if (tiers === 0) setTiers(BENCH_PRESETS[sizePreset]?.tiers || 2);
+                              if (benchLidStyle === 0) setBenchLidStyle(BENCH_PRESETS[sizePreset]?.lidStyle || 2);
+                            }
+                          },
+                          {
+                            id: 'addon',
+                            label: t('addonTier'),
+                            active: tiers > 0 && benchLidStyle === 0,
+                            onClick: () => {
+                              setSizePreset('AddOn');
+                              setTiers(1);
+                              setBenchLidStyle(0); // No Lid needed for expansion tiers!
+                            }
+                          },
+                          {
+                            id: 'lidonly',
+                            label: t('lidOnly'),
+                            active: tiers === 0,
+                            onClick: () => {
+                              setSizePreset('LidOnly');
+                              setTiers(0);
+                              if (benchLidStyle === 0) setBenchLidStyle(3);
+                            }
+                          }
+                        ].map((mode) => (
                           <button
-                            key={dir}
-                            onClick={() => setOpening(dir)}
-                            className={`px-3 py-1 rounded text-xs font-semibold ${
-                              opening === dir ? 'bg-[#3b1526] text-[#fecdd3]' : 'text-[#94a3b8]'
-                            }`}
+                            key={mode.id}
+                            type="button"
+                            onClick={mode.onClick}
+                            className={`py-2 px-2 rounded-lg border text-[11px] font-bold transition-all ${mode.active
+                              ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3] shadow'
+                              : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                              }`}
                           >
-                            {dir}
+                            {mode.label}
                           </button>
                         ))}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">Handle Notch</span>
-                      <div className="grid grid-cols-2 gap-1 bg-[#090d16] p-0.5 rounded-md border border-[#1e293b]">
-                        {['Front', 'Back'].map((pos) => (
-                          <button
-                            key={pos}
-                            onClick={() => setHandlePos(pos)}
-                            className={`px-3 py-1 rounded text-xs font-semibold ${
-                              handlePos === pos ? 'bg-[#3b1526] text-[#fecdd3]' : 'text-[#94a3b8]'
-                            }`}
-                          >
-                            {pos}
-                          </button>
-                        ))}
+                    {/* 2. TOP LID STYLE (HIDDEN WHEN IN "+1 ADD-ON TIER" MODE) */}
+                    {benchLidStyle > 0 && (
+                      <div>
+                        <div className="text-xs font-semibold mb-1.5">
+                          {t('topLidStyle')}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 1, label: t('worktopLid') },
+                            { id: 2, label: t('organizerLid') },
+                            { id: 3, label: t('carryHandle') }
+                          ].map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setBenchLidStyle(st.id)}
+                              className={`py-1.5 px-2 rounded border text-[11px] font-bold transition-all ${benchLidStyle === st.id
+                                ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
+                                : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    {isEtsyMode ? (
-                      <div className="p-2.5 rounded-lg bg-[#151e31] border border-[#1e293b] text-[11px] text-[#cbd5e1] flex items-center justify-between">
-                        <span>Preset Dimensions ({sizePreset}):</span>
-                        <span className="font-mono font-bold text-[#38bdf8]">
-                          {width}W × {depth}D × {totalStackedHeightMm}H mm
-                        </span>
-                    </div>
-                  ) : (
-                    <>
-                      {/* DIRECT MODE ONLY: FULL MILLIMETER SLIDERS */}
-                      <div className="flex items-center justify-between bg-[#151e31] px-2.5 py-2 rounded-lg border border-[#1e293b]">
-                        <div className="flex items-center text-xs text-[#cbd5e1]">
-                          <Lock size={13} className="text-emerald-400 mr-1.5" />
-                          <span>Lock to 250 mm Max Rod Height</span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                            Enforced
-                          </span>
-                      
-                          {/* Reset all dimensions to default */}
-                          <button
-                            type="button"
-                            onClick={handleResetDirectDimensions}
-                            title="Reset dimensions to default"
-                            className="p-1 rounded hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
-                          >
-                            <RotateCcw size={13} />
-                          </button>
-                        </div>
-
-
-                        {/* 
-                          TODO: Re-enable toggle when a larger printer is available
-                          <button
-                            type="button"
-                            onClick={() => setLockToP1S(!lockToP1S)}
-                            className={`w-9 h-5 rounded-full transition-colors relative ${lockToP1S ? 'bg-[#f43f5e]' : 'bg-[#334155]'}`}
-                          >
-                            <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${lockToP1S ? 'translate-x-4' : ''}`} />
-                          </button>
-                        */}
-                      </div>
-
+                    {/* 3. DRAWER BAYS & TIER HEIGHT (HIDDEN WHEN IN "LID ONLY" MODE) */}
+                    {tiers > 0 && (
+                      <>
                         <div>
-                          <div className="flex justify-between text-xs mb-1">
-                            <span className="font-semibold">Number of tiers</span>
-                            <span className="text-[#fecdd3] font-bold">{tiers}</span>
+                          <div className="text-xs font-semibold mb-1.5">
+                            {t('drawerBaysPerTier')}
                           </div>
-                          <input
-                            type="range"
-                            min="1"
-                            max="5"
-                            value={tiers}
-                            onChange={(e) => {
-                              setSizePreset('Custom');
-                              setTiers(parseInt(e.target.value, 10));
-                            }}
-                            className="w-full box-studio-slider"
-                          />
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {[
+                              { cols: 1, label: t('bay1') },
+                              { cols: 2, label: t('bay2') },
+                              { cols: 3, label: t('bay3') }
+                            ].map((c) => (
+                              <button
+                                key={c.cols}
+                                type="button"
+                                onClick={() => setDrawersPerTier(c.cols)}
+                                className={`py-1.5 px-2 rounded border text-[11px] font-bold transition-all ${drawersPerTier === c.cols
+                                  ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                                  : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                  }`}
+                              >
+                                {c.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
 
-                        <div>
-                          <div className="flex justify-between text-xs mb-1">
-                            <span className="font-semibold">Drawers per tier ({totalStackedHeightMm} mm)</span>
-                            <span className="text-[#fecdd3] font-bold">{drawersPerTier}</span>
+                        {/* Allow Tier Height selection in Direct Mode OR whenever "+1 Add-On Tier" is active! */}
+                        {(!isEtsyMode || benchLidStyle === 0) && (
+                          <div>
+                            <div className="text-xs font-semibold mb-1.5">
+                              {t('tierShellHeight')}
+                            </div>
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {[35, 50, 70, 100].map((hVal) => (
+                                <button
+                                  key={hVal}
+                                  type="button"
+                                  onClick={() => {
+                                    if (benchLidStyle !== 0) setSizePreset('Custom');
+                                    setHeight(hVal);
+                                  }}
+                                  className={`py-1.5 rounded border text-xs font-bold ${height === hVal
+                                    ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
+                                    : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8]'
+                                    }`}
+                                >
+                                  {hVal}mm
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                          <input
-                            type="range"
-                            min="1"
-                            max="10"
-                            value={drawersPerTier}
-                            onChange={(e) => {
-                              setSizePreset('Custom');
-                              const v = parseInt(e.target.value, 10);
-                              setDrawersPerTier(lockToP1S ? Math.min(v, maxAllowedDrawersForCurrentHeight) : v);
-                            }}
-                            className="w-full box-studio-slider"
-                          />
-                        </div>
+                        )}
 
-                        <div>
-                          <div className="flex justify-between text-xs mb-1">
-                            <span className="font-semibold">↔ Width (mm)</span>
-                            <span className="text-[#fecdd3] font-bold">{width} mm</span>
+                        {/* Stacked Tiers Slider (1 to 4 Tiers): Direct Mode OR Add-On Mode */}
+                        {!isEtsyMode && (
+                          <div>
+                            <div className="flex justify-between text-xs mb-1">
+                              <span className="font-semibold">
+                                {benchLidStyle === 0 ? t('expansionTiersToAdd') : t('stackedShellTiers')}
+                              </span>
+                              <span className="text-[#fecdd3] font-bold">
+                                {tiers} {tiers === 1 ? t('tierSingular') : t('tierPlural')} ({totalStackedHeightMm}mm {t('total')})
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min="1"
+                              max="4"
+                              value={tiers}
+                              onChange={(e) => {
+                                if (benchLidStyle !== 0) setSizePreset('Custom');
+                                setTiers(parseInt(e.target.value, 10));
+                              }}
+                              className="w-full box-studio-slider"
+                            />
                           </div>
-                          <input
-                            type="range"
-                            min="50"
-                            max="200"
-                            value={width}
-                            onChange={(e) => {
-                              setSizePreset('Custom');
-                              setWidth(parseInt(e.target.value, 10));
-                            }}
-                            className="w-full box-studio-slider"
-                          />
-                        </div>
-
-                        <div>
-                          <div className="flex justify-between text-xs mb-1">
-                            <span className="font-semibold">↗ Depth (mm)</span>
-                            <span className="text-[#fecdd3] font-bold">{depth} mm</span>
-                          </div>
-                          <input
-                            type="range"
-                            min="58"
-                            max="120"
-                            value={depth}
-                            onChange={(e) => {
-                              setSizePreset('Custom');
-                              setDepth(parseInt(e.target.value, 10));
-                            }}
-                            className="w-full box-studio-slider"
-                          />
-                        </div>
-
-                        <div>
-                          <div className="flex justify-between text-xs mb-1">
-                            <span className="font-semibold">↕ Drawer Height (mm)</span>
-                            <span className="text-[#fecdd3] font-bold">{height.toFixed(1)} mm</span>
-                          </div>
-                          <input
-                            type="range"
-                            min="10"
-                            max="30"
-                            step="0.1"
-                            value={height}
-                            onChange={(e) => {
-                              setSizePreset('Custom');
-                              const v = parseFloat(e.target.value);
-                              setHeight(lockToP1S ? Math.min(v, maxAllowedHeightForCurrentDrawers) : v);
-                            }}
-                            className="w-full box-studio-slider"
-                          />
-                        </div>
+                        )}
                       </>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* COLORS (BENCH MATRIX) */}
+              {/* COLORS (13 BAMBU PETG SWATCHES) */}
               <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl">
                 <button
                   onClick={() => toggleSection('colors')}
                   className="w-full px-3.5 py-2.5 flex items-center justify-between text-[11px] font-bold tracking-widest uppercase text-[#38bdf8] border-b border-[#1e293b]"
                 >
                   <span className="flex items-center gap-1.5">
-                    <Palette size={13} /> Colors (20 Bambu PLA Swatches)
+                    <Palette size={13} /> {t('colorsTitle')}
                   </span>
                   {openSections.colors ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
-                {openSections.colors && (
-                  <div className="p-3.5 space-y-3.5">
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const temp = casingColorId;
-                          setCasingColorId(drawerColorId);
-                          setDrawerColorId(temp);
-                        }}
-                        className="flex-1 py-1.5 px-2 rounded bg-[#151e31] hover:bg-[#1e293b] border border-[#334155] text-[11px] font-semibold flex items-center justify-center gap-1.5"
-                      >
-                        <ArrowLeftRight size={12} className="text-[#38bdf8]" /> Swap Colors
-                      </button>
-                    </div>
-                    <div>
-                      <div className="text-xs font-semibold mb-1.5">1. Outer Casing: {activeCasingColor.name}</div>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {BAMBU_PLA_COLORS.map((col) => (
-                          <button
-                            key={`c_${col.id}`}
-                            onClick={() => setCasingColorId(col.id)}
-                            className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                              casingColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                            }`}
-                          >
-                            <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                            <span className="text-[9px] truncate w-full text-center">{col.name.replace('Matte ', '')}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs font-semibold mb-1.5">2. Drawers &amp; Dividers: {activeDrawerColor.name}</div>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {BAMBU_PLA_COLORS.map((col) => (
-                          <button
-                            key={`d_${col.id}`}
-                            onClick={() => setDrawerColorId(col.id)}
-                            className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                              drawerColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                            }`}
-                          >
-                            <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                            <span className="text-[9px] truncate w-full text-center">{col.name.replace('Matte ', '')}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+                {openSections.colors && (() => {
+                  const colorTabs = [
+                    {
+                      id: 'casing',
+                      label: t('partShellsLid'),
+                      activeColor: activeCasingColor,
+                      selectedId: casingColorId,
+                      onSelect: setCasingColorId,
+                    },
+                    ...(tiers > 0
+                      ? [
+                        {
+                          id: 'drawer',
+                          label: t('partDrawers'),
+                          activeColor: activeDrawerColor,
+                          selectedId: drawerColorId,
+                          onSelect: setDrawerColorId,
+                        },
+                      ]
+                      : []),
+                    {
+                      id: 'latch',
+                      label: t('partAccents'),
+                      activeColor: activeBenchLatchColor,
+                      selectedId: benchLatchColorId,
+                      onSelect: setBenchLatchColorId,
+                    },
+                  ];
 
-              {/* LABELS & DIVIDERS */}
-              <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#38bdf8] flex items-center gap-1.5">
-                    <Tag size={13} /> Drawer Labels
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setEnableLabelSlot(!enableLabelSlot)}
-                    className={`w-9 h-5 rounded-full relative ${enableLabelSlot ? 'bg-[#f43f5e]' : 'bg-[#334155]'}`}
-                  >
-                    <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${enableLabelSlot ? 'translate-x-4' : ''}`} />
-                  </button>
-                </div>
+                  const activeTabObj =
+                    colorTabs.find((tabItem) => tabItem.id === benchColorTab) || colorTabs[0];
 
-                <div className="bg-[#151e31] p-2.5 rounded-lg border border-[#1e293b] flex items-center justify-between text-xs">
-                  <span className="text-[11px] font-semibold text-[#38bdf8]">Batch Dividers:</span>
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-[#94a3b8]">H:</span>
-                    {[1, 2, 3, 4].map((n) => (
-                      <button
-                        key={`bh_${n}`}
-                        onClick={() => applyBatchDividers(n, batchV)}
-                        className={`w-5 h-5 rounded text-[10px] font-bold ${batchH === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#94a3b8]'}`}
+                  return (
+                    <div className="p-3.5 space-y-3">
+                      {/* Part Selector Tabs (each shows a live color dot) */}
+                      <div
+                        className={`grid gap-1.5 ${colorTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                          }`}
                       >
-                        {n - 1}
-                      </button>
-                    ))}
-                    <span className="text-[10px] text-[#94a3b8] ml-2">V:</span>
-                    {[1, 2, 3, 4].map((n) => (
-                      <button
-                        key={`bv_${n}`}
-                        onClick={() => applyBatchDividers(batchH, n)}
-                        className={`w-5 h-5 rounded text-[10px] font-bold ${batchV === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#94a3b8]'}`}
-                      >
-                        {n - 1}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                  {Array.from({ length: tiers }).map((_, tRev) => {
-                    const t = tiers - 1 - tRev;
-                    return (
-                      <div key={t} className="space-y-1.5">
-                        <div className="text-[10px] font-bold text-[#38bdf8]">Tier {t + 1}</div>
-                        {Array.from({ length: drawersPerTier }).map((_, bRev) => {
-                          const b = drawersPerTier - 1 - bRev;
-                          const key = `tier_${t}_box_${b}`;
-                          const div = getDividerForDrawer(t, b);
+                        {colorTabs.map((tab) => {
+                          const isActive = activeTabObj.id === tab.id;
                           return (
-                            <div key={b} className="p-2 rounded bg-[#151e31] border border-[#1e293b] space-y-1">
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setBenchColorTab(tab.id)}
+                              className={`px-2 py-1.5 rounded-lg border text-left transition-all ${isActive
+                                ? 'bg-[#3b1526] border-[#f43f5e] text-white shadow'
+                                : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                }`}
+                            >
                               <div className="flex items-center gap-1.5">
-                                <span className="text-[10px] text-[#94a3b8] w-4">{b + 1}.</span>
-                                <input
-                                  type="text"
-                                  maxLength={benchMaxLabelChars}
-                                  placeholder={`Label (max ${benchMaxLabelChars})...`}
-                                  value={labels[key] || ''}
-                                  onChange={(e) =>
-                                    setLabels((p) => ({
-                                      ...p,
-                                      [key]: e.target.value.slice(0, benchMaxLabelChars)
-                                    }))
-                                  }
-                                  className="flex-1 bg-[#0b0f19] border border-[#1e293b] rounded px-2 py-1 text-xs text-white"
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0"
+                                  style={{ backgroundColor: tab.activeColor.hex }}
                                 />
-                                <span className="text-[9px] font-mono text-[#64748b] w-8 text-right">
-                                  {(labels[key] || '').length}/{benchMaxLabelChars}
+                                <span className="text-[10px] font-bold truncate">
+                                  {tab.label}
                                 </span>
                               </div>
-                              <div className="flex items-center justify-between pl-5 text-[10px]">
-                                <div className="flex items-center gap-1">
-                                  <span className="text-[#64748b]">H:</span>
-                                  {[1, 2, 3, 4].map((n) => (
-                                    <button
-                                      key={n}
-                                      onClick={() => setDividerForDrawer(t, b, 'h', n)}
-                                      className={`w-4 h-4 rounded ${div.h === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#64748b]'}`}
-                                    >
-                                      {n - 1}
-                                    </button>
-                                  ))}
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  <span className="text-[#64748b]">V:</span>
-                                  {[1, 2, 3, 4].map((n) => (
-                                    <button
-                                      key={n}
-                                      onClick={() => setDividerForDrawer(t, b, 'v', n)}
-                                      className={`w-4 h-4 rounded ${div.v === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#64748b]'}`}
-                                    >
-                                      {n - 1}
-                                    </button>
-                                  ))}
-                                </div>
+                              <div className="text-[9px] text-[#cbd5e1] truncate mt-0.5 pl-4">
+                                {colorName(tab.activeColor)}
                               </div>
-                            </div>
+                            </button>
                           );
                         })}
                       </div>
-                    );
-                  })}
-                </div>
+
+                      {/* Shared 13-Color PETG Swatch Grid */}
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {BAMBU_PETG_COLORS.map((col) => (
+                          <button
+                            key={`${activeTabObj.id}_${col.id}`}
+                            type="button"
+                            onClick={() => activeTabObj.onSelect(col.id)}
+                            className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeTabObj.selectedId === col.id
+                              ? 'border-[#f43f5e] bg-[#3b1526]/60'
+                              : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
+                              }`}
+                          >
+                            <span
+                              className="w-full h-3.5 rounded-sm"
+                              style={{ backgroundColor: col.hex }}
+                            />
+                            <span className="text-[9px] truncate w-full text-center">
+                              {colorName(col)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
+
+              {/* SLIDE-IN U-TRACK LABELS & FUSED INTERNAL GRIDS */}
+              {tiers > 0 && (
+                <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#38bdf8] flex items-center gap-1.5">
+                      <Tag size={13} /> {t('labelsTitle')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEnableLabelSlot(!enableLabelSlot)}
+                      className={`w-9 h-5 rounded-full relative ${enableLabelSlot ? 'bg-[#f43f5e]' : 'bg-[#334155]'}`}
+                    >
+                      <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${enableLabelSlot ? 'translate-x-4' : ''}`} />
+                    </button>
+                  </div>
+
+
+                  <div className="bg-[#151e31] p-2.5 rounded-lg border border-[#1e293b] flex items-center justify-between text-xs">
+                    <span className="text-[11px] font-semibold text-[#38bdf8]">{t('batchGridLabel')}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-[#94a3b8]">{t('rowShort')}</span>
+                      {[1, 2, 3, 4].map((n) => (
+                        <button
+                          key={`bh_${n}`}
+                          onClick={() => applyBatchDividers(n, batchV)}
+                          className={`w-5 h-5 rounded text-[10px] font-bold ${batchH === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#94a3b8]'}`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                      <span className="text-[10px] text-[#94a3b8] ml-2">{t('colShort')}</span>
+                      {[1, 2, 3, 4].map((n) => (
+                        <button
+                          key={`bv_${n}`}
+                          onClick={() => applyBatchDividers(batchH, n)}
+                          className={`w-5 h-5 rounded text-[10px] font-bold ${batchV === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#94a3b8]'}`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {Array.from({ length: tiers }).map((_, tRev) => {
+                      const tierIdx = tiers - 1 - tRev;
+                      return (
+                        <div key={tierIdx} className="space-y-1.5">
+                          <div className="text-[10px] font-bold text-[#38bdf8]">{t('tierSingular')} {tierIdx + 1}</div>
+                          {Array.from({ length: drawersPerTier }).map((__, b) => {
+                            const key = `tier_${tierIdx}_box_${b}`;
+                            const div = getDividerForDrawer(tierIdx, b);
+                            return (
+                              <div key={b} className="p-2 rounded bg-[#151e31] border border-[#1e293b] space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] text-[#94a3b8] w-12">{t('bayLabel')} {b + 1}:</span>
+                                  <input
+                                    type="text"
+                                    maxLength={benchMaxLabelChars}
+                                    placeholder={`${t('labelPlaceholderPrefix')} ${benchMaxLabelChars})`}
+                                    value={labels[key] || ''}
+                                    onChange={(e) =>
+                                      setLabels((p) => ({
+                                        ...p,
+                                        [key]: e.target.value.toUpperCase().slice(0, benchMaxLabelChars)
+                                      }))
+                                    }
+                                    className="flex-1 bg-[#0b0f19] border border-[#1e293b] rounded px-2 py-1 text-xs text-white font-mono"
+                                  />
+                                </div>
+                                <div className="flex items-center justify-between pl-12 text-[10px]">
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-[#64748b]">{t('rowsLabel')}</span>
+                                    {[1, 2, 3, 4].map((n) => (
+                                      <button
+                                        key={n}
+                                        onClick={() => setDividerForDrawer(tierIdx, b, 'h', n)}
+                                        className={`w-4 h-4 rounded ${div.h === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#64748b]'}`}
+                                      >
+                                        {n}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-[#64748b]">{t('colsLabel')}</span>
+                                    {[1, 2, 3, 4].map((n) => (
+                                      <button
+                                        key={n}
+                                        onClick={() => setDividerForDrawer(tierIdx, b, 'v', n)}
+                                        className={`w-4 h-4 rounded ${div.v === n ? 'bg-[#f43f5e] text-white' : 'bg-[#0b0f19] text-[#64748b]'}`}
+                                      >
+                                        {n}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </>
           ) : activeTab === 'ammo' ? (
-              /* ================= AMMOMATRIX LEFT PANEL CONTROLS ================= */
-              <div className="space-y-4">
-                {/* 1. CALIBER SELECTOR (GROUPED BY CATEGORY) */}
-                <div className="bg-[#0f172a] p-3 rounded-xl border border-[#1e293b]">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">1. Caliber Spec</span>
-                    <span className="text-[10px] font-mono text-amber-400">{currentCalSpec?.category === 'Pistol' ? 'Pistol / Lever' : currentCalSpec?.category}</span>
-                  </div>
-                  <div className="space-y-3 max-h-60 overflow-y-auto pr-1 custom-scrollbar">
-                    {[
-                      { id: 'Rimfire', label: 'Rimfire' },
-                      { id: 'Pistol',  label: 'Pistol & Lever-Action (.357 / .44 / .45)' },
-                      { id: 'Rifle',   label: 'Centerfire Rifles' },
-                      { id: 'Shotgun', label: 'Shotgun' }
-                    ]
-                    .filter((group) => !isEtsyMode || !lockedCategory || group.id === lockedCategory)
+            /* ================= AMMOMATRIX LEFT PANEL CONTROLS ================= */
+            <div className="space-y-4">
+              {/* 1. CALIBER SELECTOR (GROUPED BY CATEGORY) */}
+              <div className="bg-[#0f172a] p-3 rounded-xl border border-[#1e293b]">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{t('caliberSpec')}</span>
+                  <span className="text-[10px] font-mono text-amber-400">{currentCalSpec?.category ? t(`cat${currentCalSpec.category}`) : ''}</span>
+                </div>
+                <div className="space-y-3 max-h-60 overflow-y-auto pr-1 custom-scrollbar">
+                  {[
+                    { id: 'Rimfire', label: t('rimfireGroup') },
+                    { id: 'Pistol', label: t('pistolGroup') },
+                    { id: 'Rifle', label: t('rifleGroup') },
+                    { id: 'Shotgun', label: t('shotgunGroup') }
+                  ]
+                    .filter((group) => !(isEtsyMode && lockedAmmoCategory && group.id !== lockedAmmoCategory))
                     .map((group) => {
                       const groupCalibers = Object.values(AMMO_CALIBERS).filter(
                         (cal) => cal.category === group.id
@@ -5079,11 +6143,10 @@ Date: ${new Date().toISOString()}
                               <button
                                 key={cal.id}
                                 onClick={() => handleSelectAmmoCaliber(cal.id)}
-                                className={`text-left p-2 rounded-lg border transition-all ${
-                                  ammoCaliber === cal.id
-                                    ? 'bg-amber-500/15 border-amber-500/60 text-white'
-                                    : 'bg-[#151e31] border-[#1e293b] text-slate-300 hover:border-slate-600'
-                                }`}
+                                className={`text-left p-2 rounded-lg border transition-all ${ammoCaliber === cal.id
+                                  ? 'bg-amber-500/15 border-amber-500/60 text-white'
+                                  : 'bg-[#151e31] border-[#1e293b] text-slate-300 hover:border-slate-600'
+                                  }`}
                               >
                                 <div className="font-bold text-xs">{cal.short}</div>
                                 <div className="text-[9px] text-slate-500 mt-0.5 truncate">{cal.name}</div>
@@ -5093,212 +6156,231 @@ Date: ${new Date().toISOString()}
                         </div>
                       );
                     })}
-                  </div>
-                </div>
-
-                {/* 2. PRESET SIZES & SLIDERS */}
-                <div className="bg-[#0f172a] p-3 rounded-xl border border-[#1e293b]">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3">2. Box Capacity</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {activeAmmoPresets.map((preset) => {
-                      const isActive = clampedAmmoCols === preset.cols && clampedAmmoRows === preset.rows;
-                      return (
-                        <button
-                          key={preset.id}
-                          onClick={() => handleSelectAmmoPreset(preset)}
-                          className={`p-2 rounded-lg border text-center transition-all ${
-                            isActive
-                              ? 'bg-amber-500 text-slate-900 border-amber-400 font-bold shadow-md'
-                              : 'bg-[#151e31] border-[#1e293b] text-slate-300 hover:border-slate-500'
-                          }`}
-                        >
-                          <div className="text-xs uppercase tracking-wider">{preset.label}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  
-                  {!isEtsyMode && (
-                    <div className="mt-4 pt-3 border-t border-[#1e293b] space-y-3">
-                      <div className="flex justify-between text-xs text-amber-400 font-mono">
-                        <span>Cols: {clampedAmmoCols}</span>
-                        <span>Rows: {clampedAmmoRows}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={2}
-                        max={maxSafeCols}
-                        step={2}
-                        value={clampedAmmoCols}
-                        onChange={(e) => setAmmoCols(Math.max(2, Math.round(Number(e.target.value) / 2) * 2))}
-                        style={{
-                          background: `linear-gradient(to right, #f59e0b 0%, #f59e0b ${((clampedAmmoCols - 2) / Math.max(1, maxSafeCols - 2)) * 100}%, #1e293b ${((clampedAmmoCols - 2) / Math.max(1, maxSafeCols - 2)) * 100}%, #1e293b 100%)`
-                        }}
-                        className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-amber-500"
-                      />
-                      <input
-                        type="range"
-                        min={2}
-                        max={maxSafeRows}
-                        step={1}
-                        value={clampedAmmoRows}
-                        onChange={(e) => setAmmoRows(Number(e.target.value))}
-                        style={{
-                          background: `linear-gradient(to right, #f59e0b 0%, #f59e0b ${((clampedAmmoRows - 2) / Math.max(1, maxSafeRows - 2)) * 100}%, #1e293b ${((clampedAmmoRows - 2) / Math.max(1, maxSafeRows - 2)) * 100}%, #1e293b 100%)`
-                        }}
-                        className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-amber-500"
-                      />
-                    </div>
-                  )}
-                </div>
-                  
-                  {/* 3. COLORS & LID TEXT */}
-                <div className="bg-[#0f172a] p-3 rounded-xl border border-[#1e293b] space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">3. Colors & Text</span>
-                  </div>
-                  
-                  <div>
-                    <div className="text-xs font-semibold mb-1.5">
-                      1. Base Shell Body: <span className="text-[#fecdd3]">{activeAmmoBaseColor?.name}</span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {BAMBU_PETG_COLORS.map((col) => (
-                        <button
-                          key={`ab_${col.id}`}
-                          onClick={() => setAmmoBaseColorId(col.id)}
-                          className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                            ammoBaseColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                          }`}
-                        >
-                          <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                          <span className="text-[9px] truncate w-full text-center">{col.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-semibold mb-1.5">
-                      2. Vault Lid: <span className="text-[#38bdf8]">{activeAmmoLidColor?.name}</span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {BAMBU_PETG_COLORS.map((col) => (
-                        <button
-                          key={`al_${col.id}`}
-                          onClick={() => setAmmoLidColorId(col.id)}
-                          className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                            ammoLidColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                          }`}
-                        >
-                          <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                          <span className="text-[9px] truncate w-full text-center">{col.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-semibold mb-1.5">
-                      3. Ammo Tray: <span className="text-[#fecdd3]">{activeAmmoTrayColor?.name}</span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {BAMBU_PETG_COLORS.map((col) => (
-                        <button
-                          key={`at_${col.id}`}
-                          onClick={() => setAmmoTrayColorId(col.id)}
-                          className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                            ammoTrayColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                          }`}
-                        >
-                          <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                          <span className="text-[9px] truncate w-full text-center">{col.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-semibold mb-1.5">
-                      4. Latches &amp; Accents: <span className="text-[#38bdf8]">{activeAmmoLatchColor?.name}</span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {BAMBU_PETG_COLORS.map((col) => (
-                        <button
-                          key={`aa_${col.id}`}
-                          onClick={() => setAmmoLatchColorId(col.id)}
-                          className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                            ammoLatchColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                          }`}
-                        >
-                          <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                          <span className="text-[9px] truncate w-full text-center">{col.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Custom Lid Text & Font Selector */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[10px] mb-1">
-                      <label className="text-slate-400">Custom Lid Text &amp; Font</label>
-                      <span className="font-mono text-amber-400">
-                        {ammoLidTitle.trim().length} / {ammoMaxLidChars} chars
-                      </span>
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        maxLength={ammoMaxLidChars}
-                        value={ammoLidTitle.trim() === '' ? '' : ammoLidTitle}
-                        onChange={(e) => {
-                          const val = e.target.value.toUpperCase().slice(0, ammoMaxLidChars);
-                          // If they delete everything, pass a single space to prevent 3D/CAD engine crashes!
-                          setAmmoLidTitle(val === '' ? ' ' : val);
-                        }}
-                        placeholder={`LID TITLE (MAX ${ammoMaxLidChars})`}
-                        className="flex-1 bg-[#151e31] border border-[#1e293b] rounded p-2 text-xs text-white font-mono"
-                      />
-                      <select
-                        value={ammoLidFont}
-                        onChange={(e) => setAmmoLidFont(e.target.value)}
-                        className="w-28 bg-[#151e31] border border-[#1e293b] rounded p-2 text-xs text-slate-200"
-                      >
-                        <option value="Impact">Impact</option>
-                        <option value="Arial Black">Arial Black</option>
-                        <option value="Trebuchet MS">Trebuchet</option>
-                        <option value="Courier New">Courier</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Auto Round Counter Toggle */}
-                  <label className="flex items-center justify-between p-2 bg-[#151e31] rounded border border-[#1e293b] cursor-pointer">
-                    <span className="text-xs text-slate-300">
-                      Auto Round Count <span className="text-amber-400 font-mono">({ammoTotalRounds} RDS)</span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={showAmmoRoundCount}
-                      onChange={(e) => setShowAmmoRoundCount(e.target.checked)}
-                      className="w-4 h-4 accent-amber-500 cursor-pointer"
-                    />
-                  </label>
-                  {/* ---> THE NEW BORDER TOGGLE <--- */}
-                  <div className="flex items-center gap-2 mt-1 bg-[#0f172a] border border-[#1e293b] rounded p-2">
-                    <input
-                      type="checkbox"
-                      checked={enableAmmoLidBorder}
-                      onChange={(e) => setEnableAmmoLidBorder(e.target.checked)}
-                      className="form-checkbox h-4 w-4 text-[#f43f5e] rounded bg-[#090d16] border-[#1e293b] focus:ring-[#f43f5e] focus:ring-offset-[#0f172a]"
-                    />
-                    <span className="text-xs text-[#cbd5e1] font-medium tracking-wide">
-                      Draw Accent Border on Lid
-                    </span>
-                  </div>
                 </div>
               </div>
-            ) : activeTab === 'cargo' ? (
+
+              {/* 2. PRESET SIZES & SLIDERS */}
+              <div className="bg-[#0f172a] p-3 rounded-xl border border-[#1e293b]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3">{t('boxCapacity')}</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {activeAmmoPresets.map((preset) => {
+                    const isActive = clampedAmmoCols === preset.cols && clampedAmmoRows === preset.rows;
+                    return (
+                      <button
+                        key={preset.id}
+                        onClick={() => handleSelectAmmoPreset(preset)}
+                        className={`p-2 rounded-lg border text-center transition-all ${isActive
+                          ? 'bg-amber-500 text-slate-900 border-amber-400 font-bold shadow-md'
+                          : 'bg-[#151e31] border-[#1e293b] text-slate-300 hover:border-slate-500'
+                          }`}
+                      >
+                        <div className="text-xs uppercase tracking-wider">{preset.label}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {!isEtsyMode && (
+                  <div className="mt-4 pt-3 border-t border-[#1e293b] space-y-3">
+                    <div className="flex justify-between text-xs text-amber-400 font-mono">
+                      <span>{t('colsLabel')} {clampedAmmoCols}</span>
+                      <span>{t('rowsLabel')} {clampedAmmoRows}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={maxSafeCols}
+                      step={2}
+                      value={clampedAmmoCols}
+                      onChange={(e) => {
+                        setAmmoPreset('custom');
+                        setAmmoCols(Math.max(2, Math.round(Number(e.target.value) / 2) * 2));
+                      }}
+                      style={{
+                        background: `linear-gradient(to right, #f59e0b 0%, #f59e0b ${((clampedAmmoCols - 2) / Math.max(1, maxSafeCols - 2)) * 100}%, #1e293b ${((clampedAmmoCols - 2) / Math.max(1, maxSafeCols - 2)) * 100}%, #1e293b 100%)`
+                      }}
+                      className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-amber-500"
+                    />
+                    <input
+                      type="range"
+                      min={3}
+                      max={maxSafeRows}
+                      step={1}
+                      value={clampedAmmoRows}
+                      onChange={(e) => {
+                        setAmmoPreset('custom');
+                        setAmmoRows(Number(e.target.value));
+                      }}
+                      style={{
+                        background: `linear-gradient(to right, #f59e0b 0%, #f59e0b ${((clampedAmmoRows - 3) / Math.max(1, maxSafeRows - 3)) * 100}%, #1e293b ${((clampedAmmoRows - 3) / Math.max(1, maxSafeRows - 3)) * 100}%, #1e293b 100%)`
+                      }}
+                      className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-amber-500"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* 3. COLORS & LID TEXT */}
+              <div className="bg-[#0f172a] p-3 rounded-xl border border-[#1e293b] space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{t('ammoColorsText')}</span>
+                </div>
+
+                {(() => {
+                  const ammoColorTabs = [
+                    {
+                      id: 'base',
+                      label: t('partBaseShell'),
+                      activeColor: activeAmmoBaseColor,
+                      selectedId: ammoBaseColorId,
+                      onSelect: setAmmoBaseColorId,
+                    },
+                    {
+                      id: 'lid',
+                      label: t('partVaultLid'),
+                      activeColor: activeAmmoLidColor,
+                      selectedId: ammoLidColorId,
+                      onSelect: setAmmoLidColorId,
+                    },
+                    {
+                      id: 'tray',
+                      label: t('partAmmoTray'),
+                      activeColor: activeAmmoTrayColor,
+                      selectedId: ammoTrayColorId,
+                      onSelect: setAmmoTrayColorId,
+                    },
+                    {
+                      id: 'latch',
+                      label: t('partLatchesInlay'),
+                      activeColor: activeAmmoLatchColor,
+                      selectedId: ammoLatchColorId,
+                      onSelect: setAmmoLatchColorId,
+                    },
+                  ];
+
+                  const activeAmmoTabObj =
+                    ammoColorTabs.find((tabItem) => tabItem.id === ammoColorTab) || ammoColorTabs[0];
+
+                  return (
+                    <div className="space-y-3">
+                      {/* 2x2 Part Selector Tabs */}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {ammoColorTabs.map((tab) => {
+                          const isActive = activeAmmoTabObj.id === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setAmmoColorTab(tab.id)}
+                              className={`px-2 py-1.5 rounded-lg border text-left transition-all ${isActive
+                                ? 'bg-[#3b1526] border-[#f43f5e] text-white shadow'
+                                : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                }`}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0"
+                                  style={{ backgroundColor: tab.activeColor?.hex }}
+                                />
+                                <span className="text-[10px] font-bold truncate">
+                                  {tab.label}
+                                </span>
+                              </div>
+                              <div className="text-[9px] text-[#cbd5e1] truncate mt-0.5 pl-4">
+                                {colorName(tab.activeColor)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Shared 13-Color PETG Swatch Grid */}
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {BAMBU_PETG_COLORS.map((col) => (
+                          <button
+                            key={`ammo_${activeAmmoTabObj.id}_${col.id}`}
+                            type="button"
+                            onClick={() => activeAmmoTabObj.onSelect(col.id)}
+                            className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeAmmoTabObj.selectedId === col.id
+                              ? 'border-[#f43f5e] bg-[#3b1526]/60'
+                              : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
+                              }`}
+                          >
+                            <span
+                              className="w-full h-3.5 rounded-sm"
+                              style={{ backgroundColor: col.hex }}
+                            />
+                            <span className="text-[9px] truncate w-full text-center">
+                              {colorName(col)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Custom Lid Text & Font Selector */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[10px] mb-1">
+                    <label className="text-slate-400">{t('customLidTextFont')}</label>
+                    <span className="font-mono text-amber-400">
+                      {ammoLidTitle.trim().length} / {ammoMaxLidChars} {t('chars')}
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      maxLength={ammoMaxLidChars}
+                      value={ammoLidTitle.trim() === '' ? '' : ammoLidTitle}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase().slice(0, ammoMaxLidChars);
+                        // If they delete everything, pass a single space to prevent 3D/CAD engine crashes!
+                        setAmmoLidTitle(val === '' ? ' ' : val);
+                      }}
+                      placeholder={`${t('lidTitlePlaceholder')} ${ammoMaxLidChars})`}
+                      className="flex-1 bg-[#151e31] border border-[#1e293b] rounded p-2 text-xs text-white font-mono"
+                    />
+                    <select
+                      value={ammoLidFont}
+                      onChange={(e) => setAmmoLidFont(e.target.value)}
+                      className="w-28 bg-[#151e31] border border-[#1e293b] rounded p-2 text-xs text-slate-200"
+                    >
+                      <option value="Impact">Impact</option>
+                      <option value="Arial Black">Arial Black</option>
+                      <option value="Trebuchet MS">Trebuchet</option>
+                      <option value="Courier New">Courier</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Auto Round Counter Toggle */}
+                <label className="flex items-center justify-between p-2 bg-[#151e31] rounded border border-[#1e293b] cursor-pointer">
+                  <span className="text-xs text-slate-300">
+                    {t('autoRoundCount')} <span className="text-amber-400 font-mono">({ammoTotalRounds} {t('rdsShort')})</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showAmmoRoundCount}
+                    onChange={(e) => setShowAmmoRoundCount(e.target.checked)}
+                    className="w-4 h-4 accent-amber-500 cursor-pointer"
+                  />
+                </label>
+                {/* ---> THE NEW BORDER TOGGLE <--- */}
+                <div className="flex items-center gap-2 mt-1 bg-[#0f172a] border border-[#1e293b] rounded p-2">
+                  <input
+                    type="checkbox"
+                    checked={enableAmmoLidBorder}
+                    onChange={(e) => setEnableAmmoLidBorder(e.target.checked)}
+                    className="form-checkbox h-4 w-4 text-[#f43f5e] rounded bg-[#090d16] border-[#1e293b] focus:ring-[#f43f5e] focus:ring-offset-[#0f172a]"
+                  />
+                  <span className="text-xs text-[#cbd5e1] font-medium tracking-wide">
+                    {t('drawAccentBorder')}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : activeTab === 'cargo' ? (
             /* ==========================================
                THE CARGO MATRIX SIDEBAR CONTROLS
             ========================================== */
@@ -5307,10 +6389,10 @@ Date: ${new Date().toISOString()}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-[#94a3b8] px-0.5">
                   <span className="font-bold uppercase tracking-wider text-[#38bdf8]">
-                    {isEtsyMode ? 'Select Etsy Case Size:' : 'Preset Case Sizes:'}
+                    {isEtsyMode ? t('selectEtsyCaseSize') : t('presetCaseSizes')}
                   </span>
                   <span className="text-[#fecdd3] font-semibold">
-                    {CARGO_PRESETS[cargoPreset]?.summary || 'Custom Size'}
+                    {CARGO_PRESETS[cargoPreset] ? `${CARGO_PRESETS[cargoPreset].width}×${CARGO_PRESETS[cargoPreset].length}×${CARGO_PRESETS[cargoPreset].height * 2}mm` : t('customSize')}
                   </span>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -5318,11 +6400,10 @@ Date: ${new Date().toISOString()}
                     <button
                       key={presetKey}
                       onClick={() => applyCargoPreset(presetKey)}
-                      className={`py-1.5 px-2 rounded-lg border text-xs font-bold transition-all ${
-                        cargoPreset === presetKey
-                          ? 'bg-[#3b1526] border-[#f43f5e]/80 text-[#fecdd3] shadow'
-                          : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
-                      }`}
+                      className={`py-1.5 px-2 rounded-lg border text-xs font-bold transition-all ${cargoPreset === presetKey
+                        ? 'bg-[#3b1526] border-[#f43f5e]/80 text-[#fecdd3] shadow'
+                        : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                        }`}
                     >
                       {presetKey}
                     </button>
@@ -5334,22 +6415,22 @@ Date: ${new Date().toISOString()}
               <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-widest text-[#38bdf8] flex items-center gap-1.5">
-                    <Tag size={13} /> Custom Lid Text &amp; Frame
+                    <Tag size={13} /> {t('customLidTextFrame')}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setFoldAngle(foldAngle > 90 ? 25 : 180)}
+                    onClick={() => setFoldAngle(foldAngle > 45 ? 0 : 110)}
                     className="px-2 py-0.5 rounded bg-[#3b1526] border border-[#f43f5e]/50 text-[10px] font-bold text-[#fecdd3]"
                   >
-                    {foldAngle > 90 ? 'Open Box (25°)' : 'Close Lid (180°)'}
+                    {foldAngle > 45 ? t('closeLid0') : t('openBox110')}
                   </button>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between text-xs font-semibold mb-1">
-                    <label>Lid Inlay Text</label>
+                    <label>{t('lidInlayText')}</label>
                     <span className="text-[10px] font-mono text-[#38bdf8]">
-                      {cargoText.length} / {cargoMaxLidChars} chars
+                      {cargoText.length} / {cargoMaxLidChars} {t('chars')}
                     </span>
                   </div>
                   <input
@@ -5357,13 +6438,13 @@ Date: ${new Date().toISOString()}
                     maxLength={cargoMaxLidChars}
                     value={cargoText}
                     onChange={(e) => setCargoText(e.target.value.slice(0, cargoMaxLidChars))}
-                    placeholder={`Enter custom lid text (max ${cargoMaxLidChars} chars)...`}
+                    placeholder={`${t('cargoTextPlaceholder')} ${cargoMaxLidChars} ${t('chars')})...`}
                     className="w-full bg-[#0b0f19] border border-[#1e293b] rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
                   />
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">Font Family</span>
+                  <span className="text-xs font-semibold">{t('fontFamily')}</span>
                   <select
                     value={cargoFont}
                     onChange={(e) => setCargoFont(e.target.value)}
@@ -5378,23 +6459,21 @@ Date: ${new Date().toISOString()}
 
                 <div className="flex items-center justify-between pt-1 border-t border-[#1e293b]">
                   <span className="text-xs font-semibold flex items-center">
-                    Lid Rectangular Border Frame
+                    {t('lidBorderFrame')}
                     <InfoPopover
-                      title="Flush Inlay Border Frame"
-                      text="Adds a 2mm wide rectangular border around the outer lid perimeter using the same flush multi-color inlay as your text."
+                      title={t('lidBorderPopoverTitle')}
+                      text={t('lidBorderPopoverText')}
                     />
                   </span>
                   <button
                     type="button"
                     onClick={() => setCargoBorder(!cargoBorder)}
-                    className={`w-9 h-5 rounded-full transition-colors relative ${
-                      cargoBorder ? 'bg-[#f43f5e]' : 'bg-[#334155]'
-                    }`}
+                    className={`w-9 h-5 rounded-full transition-colors relative ${cargoBorder ? 'bg-[#f43f5e]' : 'bg-[#334155]'
+                      }`}
                   >
                     <span
-                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
-                        cargoBorder ? 'translate-x-4' : ''
-                      }`}
+                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${cargoBorder ? 'translate-x-4' : ''
+                        }`}
                     />
                   </button>
                 </div>
@@ -5403,21 +6482,21 @@ Date: ${new Date().toISOString()}
               {/* DIMENSIONS & COMPARTMENTS */}
               <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-3.5">
                 <div className="text-[11px] font-bold uppercase tracking-widest text-[#38bdf8] flex items-center gap-1.5">
-                  <Box size={13} /> {isEtsyMode ? 'Interior Compartment Grid' : 'Dimensions & Compartments'}
+                  <Box size={13} /> {isEtsyMode ? t('interiorCompGrid') : t('dimsAndComps')}
                 </div>
 
                 {isEtsyMode ? (
                   <div className="p-2.5 rounded-lg bg-[#151e31] border border-[#1e293b] text-[11px] text-[#cbd5e1] flex items-center justify-between">
-                    <span>Preset Case ({cargoPreset}):</span>
+                    <span>{t('presetCase')} ({cargoPreset}):</span>
                     <span className="font-mono font-bold text-[#38bdf8]">
-                      {cargoWidth}W × {cargoLength}L × {cargoHeight * 2}H mm
+                      {cargoWidth}{t('dimW')} × {cargoLength}{t('dimL')} × {cargoHeight * 2}{t('dimH')} mm
                     </span>
                   </div>
                 ) : (
                   <>
                     <div>
                       <div className="flex justify-between text-xs mb-1">
-                        <span className="font-semibold">↔ Box Width (X)</span>
+                        <span className="font-semibold">↔ {t('boxWidthX')}</span>
                         <span className="text-[#fecdd3] font-bold">{cargoWidth} mm</span>
                       </div>
                       <input
@@ -5435,7 +6514,7 @@ Date: ${new Date().toISOString()}
 
                     <div>
                       <div className="flex justify-between text-xs mb-1">
-                        <span className="font-semibold">↗ Box Length (Y)</span>
+                        <span className="font-semibold">↗ {t('boxLengthY')}</span>
                         <span className="text-[#fecdd3] font-bold">{cargoLength} mm</span>
                       </div>
                       <input
@@ -5453,8 +6532,8 @@ Date: ${new Date().toISOString()}
 
                     <div>
                       <div className="flex justify-between text-xs mb-1">
-                        <span className="font-semibold">↕ Total Case Height (Z)</span>
-                        <span className="text-[#fecdd3] font-bold">{cargoHeight * 2} mm (12mm Lid, {cargoHeight * 2 - 12}mm Base)</span>
+                        <span className="font-semibold">↕ {t('totalCaseHeightZ')}</span>
+                        <span className="text-[#fecdd3] font-bold">{cargoHeight * 2} mm (12mm {t('lidLabel')}, {cargoHeight * 2 - 12}mm {t('baseLabel')})</span>
                       </div>
                       <input
                         type="range"
@@ -5476,7 +6555,7 @@ Date: ${new Date().toISOString()}
                 <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[#1e293b]">
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-semibold">Columns (X)</span>
+                      <span className="font-semibold">{t('columnsX')}</span>
                       <span className="text-[#38bdf8] font-bold">{cargoCompX}</span>
                     </div>
                     <input
@@ -5490,7 +6569,7 @@ Date: ${new Date().toISOString()}
                   </div>
                   <div>
                     <div className="flex justify-between text-xs mb-1">
-                      <span className="font-semibold">Rows (Y)</span>
+                      <span className="font-semibold">{t('rowsY')}</span>
                       <span className="text-[#38bdf8] font-bold">{cargoCompY}</span>
                     </div>
                     <input
@@ -5509,70 +6588,257 @@ Date: ${new Date().toISOString()}
               <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-3.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-widest text-[#38bdf8] flex items-center gap-1.5">
-                    <Palette size={13} /> Colors Swatches
+                    <Palette size={13} /> {t('colorsSwatches')}
                   </span>
                 </div>
 
-                <div>
-                  <div className="text-xs font-semibold mb-1.5">
-                    1. Box Body &amp; Hinges: <span className="text-[#fecdd3]">{activeCargoBoxColor?.name}</span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {BAMBU_PETG_COLORS.map((col) => (
-                      <button
-                        key={`cb_${col.id}`}
-                        onClick={() => setCargoBoxColorId(col.id)}
-                        className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                          cargoBoxColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                        }`}
-                      >
-                        <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                        <span className="text-[9px] truncate w-full text-center">{col.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {(() => {
+                  const cargoColorTabs = [
+                    {
+                      id: 'box',
+                      label: t('partBody'),
+                      activeColor: activeCargoBoxColor,
+                      selectedId: cargoBoxColorId,
+                      onSelect: setCargoBoxColorId,
+                    },
+                    {
+                      id: 'text',
+                      label: t('partLidInlay'),
+                      activeColor: activeCargoTextColor,
+                      selectedId: cargoTextColorId,
+                      onSelect: setCargoTextColorId,
+                    },
+                    {
+                      id: 'latch',
+                      label: t('partLatches'),
+                      activeColor: activeCargoLatchColor,
+                      selectedId: cargoLatchColorId,
+                      onSelect: setCargoLatchColorId,
+                    },
+                  ];
 
-                <div>
-                  <div className="text-xs font-semibold mb-1.5">
-                    2. Lid Text &amp; Frame Inlay: <span className="text-[#38bdf8]">{activeCargoTextColor?.name}</span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {BAMBU_PETG_COLORS.map((col) => (
-                      <button
-                        key={`ct_${col.id}`}
-                        onClick={() => setCargoTextColorId(col.id)}
-                        className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                          cargoTextColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                        }`}
-                      >
-                        <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                        <span className="text-[9px] truncate w-full text-center">{col.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                  const activeCargoTabObj =
+                    cargoColorTabs.find((tabItem) => tabItem.id === cargoColorTab) || cargoColorTabs[0];
 
-                <div>
-                  <div className="text-xs font-semibold mb-1.5">
-                    3. Cam Latches: <span className="text-[#38bdf8]">{activeCargoLatchColor?.name}</span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {BAMBU_PETG_COLORS.map((col) => (
-                      <button
-                        key={`cl_${col.id}`}
-                        onClick={() => setCargoLatchColorId(col.id)}
-                        className={`p-1 rounded border flex flex-col items-center gap-1 ${
-                          cargoLatchColorId === col.id ? 'border-[#f43f5e] bg-[#3b1526]/60' : 'border-[#1e293b] bg-[#151e31]'
-                        }`}
-                      >
-                        <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                        <span className="text-[9px] truncate w-full text-center">{col.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                  return (
+                    <div className="space-y-3">
+                      {/* 3-Column Part Selector Tabs */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {cargoColorTabs.map((tab) => {
+                          const isActive = activeCargoTabObj.id === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setCargoColorTab(tab.id)}
+                              className={`px-2 py-1.5 rounded-lg border text-left transition-all ${isActive
+                                ? 'bg-[#3b1526] border-[#f43f5e] text-white shadow'
+                                : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                }`}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0"
+                                  style={{ backgroundColor: tab.activeColor?.hex }}
+                                />
+                                <span className="text-[10px] font-bold truncate">
+                                  {tab.label}
+                                </span>
+                              </div>
+                              <div className="text-[9px] text-[#cbd5e1] truncate mt-0.5 pl-4">
+                                {colorName(tab.activeColor)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Shared 13-Color PETG Swatch Grid */}
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {BAMBU_PETG_COLORS.map((col) => (
+                          <button
+                            key={`cargo_${activeCargoTabObj.id}_${col.id}`}
+                            type="button"
+                            onClick={() => activeCargoTabObj.onSelect(col.id)}
+                            className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeCargoTabObj.selectedId === col.id
+                              ? 'border-[#f43f5e] bg-[#3b1526]/60'
+                              : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
+                              }`}
+                          >
+                            <span
+                              className="w-full h-3.5 rounded-sm"
+                              style={{ backgroundColor: col.hex }}
+                            />
+                            <span className="text-[9px] truncate w-full text-center">
+                              {colorName(col)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
+            </div>
+          ) : activeTab === 'orbital' ? (
+            /* ==========================================
+               THE ORBITAL MATRIX SIDEBAR CONTROLS
+            ========================================== */
+            <div className="space-y-3.5">
+              <>
+                {/* 1. MATRIX TIER (TRACE / TRAIL / PURSUIT / FRONTIER) & INTERNAL DIVIDERS */}
+                <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-3">
+                  <div>
+                    <div className="text-xs font-semibold mb-1.5 text-[#38bdf8]">
+                      {t('orbitalTierTitle')}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { id: 'Trace', size: 100, depth: 28, sub: `100mm • 28mm ${t('orbitalBinLabel')}` },
+                        { id: 'Trail', size: 180, depth: 28, sub: `180mm • 28mm ${t('orbitalBinLabel')}` },
+                        { id: 'Pursuit', size: 180, depth: 42, sub: `180mm • 42mm ${t('orbitalBinLabel')}` },
+                        { id: 'Frontier', size: 180, depth: 56, sub: `180mm • 56mm ${t('orbitalBinLabel')}` },
+                      ].map((tier) => {
+                        const isActive = orbitalSize === tier.size && orbitalDepth === tier.depth;
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => {
+                              setOrbitalSize(tier.size);
+                              setOrbitalDepth(tier.depth);
+                              if (tier.size === 100) setOrbitalDividers(1);
+                            }}
+                            className={`py-1.5 px-2 rounded border text-left transition-all ${isActive
+                              ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
+                              : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                              }`}
+                          >
+                            <div className="text-[11px] font-bold leading-tight">{tier.id}</div>
+                            <div className="text-[9px] opacity-80">{tier.sub}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-semibold mb-1.5 text-[#38bdf8]">
+                      {t('orbitalDividersTitle')}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { val: 1, label: t('open1Bin') },
+                        { val: 2, label: t('split2Bin') },
+                      ].map((div) => {
+                        const isDisabled = orbitalSize === 100 && div.val > 1;
+                        return (
+                          <button
+                            key={div.val}
+                            type="button"
+                            disabled={isDisabled}
+                            onClick={() => !isDisabled && setOrbitalDividers(div.val)}
+                            className={`py-1.5 px-2 rounded border text-[11px] font-bold transition-all ${isDisabled
+                              ? 'bg-[#090d16]/50 border-[#1e293b]/50 text-[#475569] cursor-not-allowed'
+                              : orbitalDividers === div.val
+                                ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                                : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                              }`}
+                          >
+                            {div.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {orbitalSize === 100 && (
+                      <p className="text-[10px] text-[#94a3b8] mt-1.5">
+                        {t('traceOpenNote')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. 3-ZONE PETG COLOR PICKER */}
+                <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-3">
+                  <div className="text-[11px] font-bold uppercase tracking-widest text-[#38bdf8] flex items-center gap-1.5">
+                    <Palette size={13} /> {t('orbitalColorway')}
+                  </div>
+                  {(() => {
+                    const tabs = [
+                      { id: 'plate', label: t('partPlates'), activeColor: activeOrbitalPlateColor, selectedId: orbitalPlateColorId, onSelect: setOrbitalPlateColorId },
+                      { id: 'tray', label: t('part4Trays'), activeColor: activeOrbitalTrayColor, selectedId: orbitalTrayColorId, onSelect: setOrbitalTrayColorId },
+                      { id: 'accent', label: t('partKnobInlay'), activeColor: activeOrbitalAccentColor, selectedId: orbitalAccentColorId, onSelect: setOrbitalAccentColorId },
+                    ];
+                    const activeObj = tabs.find((tabItem) => tabItem.id === orbitalColorTab) || tabs[0];
+                    return (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {tabs.map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setOrbitalColorTab(tab.id)}
+                              className={`px-2 py-1.5 rounded-lg border text-left transition-all ${activeObj.id === tab.id
+                                ? 'bg-[#3b1526] border-[#f43f5e] text-white shadow'
+                                : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                }`}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0" style={{ backgroundColor: tab.activeColor.hex }} />
+                                <span className="text-[10px] font-bold truncate">{tab.label}</span>
+                              </div>
+                              <div className="text-[9px] text-[#cbd5e1] truncate mt-0.5 pl-4">{colorName(tab.activeColor)}</div>
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-5 gap-1.5">
+                          {BAMBU_PETG_COLORS.map((col) => (
+                            <button
+                              key={`orb_${activeObj.id}_${col.id}`}
+                              type="button"
+                              onClick={() => activeObj.onSelect(col.id)}
+                              className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeObj.selectedId === col.id
+                                ? 'border-[#f43f5e] bg-[#3b1526]/60'
+                                : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
+                                }`}
+                            >
+                              <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
+                              <span className="text-[9px] truncate w-full text-center">{colorName(col)}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* 4. OPTIONAL FLUSH LID TEXT */}
+                <div className="bg-[#0f172a]/90 border border-[#1e293b] rounded-xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-widest text-[#38bdf8]">
+                    <span className="flex items-center gap-1.5"><Tag size={13} /> {t('optionalLidText')}</span>
+                    <span className="font-mono text-[10px] text-[#94a3b8]">{orbitalLidText.length}/16</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      maxLength={16}
+                      value={orbitalLidText}
+                      onChange={(e) => setOrbitalLidText(e.target.value.toUpperCase().slice(0, 16))}
+                      placeholder={t('blankNoText')}
+                      className="flex-1 bg-[#0b0f19] border border-[#1e293b] rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                    />
+                    <select
+                      value={orbitalLidFont}
+                      onChange={(e) => setOrbitalLidFont(e.target.value)}
+                      className="w-24 bg-[#0b0f19] border border-[#1e293b] rounded-lg px-2 py-1.5 text-xs text-white"
+                    >
+                      <option value="Impact">Impact</option>
+                      <option value="Arial Black">Arial</option>
+                      <option value="Inter">Inter</option>
+                    </select>
+                  </div>
+                </div>
+              </>
             </div>
           ) : null}
         </div>
@@ -5582,34 +6848,69 @@ Date: ${new Date().toISOString()}
           <div className="flex items-center justify-between text-xs">
             <span className="text-[#94a3b8]">
               {activeTab === 'bench'
-                ? `${tiers} Tiers • ${tiers * drawersPerTier} Drawers`
+                ? tiers === 0
+                  ? `${t('lidOnly')} (${t('styleWord')} ${benchLidStyle}) • ${t('camLatches2')}`
+                  : `${tiers} ${tiers === 1 ? t('tierSingular') : t('tierPlural')} • ${tiers * drawersPerTier} ${t('drawersWord')}${benchLidStyle === 0 ? ` ${t('noLidNote')}` : ''}`
                 : activeTab === 'ammo'
-                  ? `${ammoShellX}×${ammoShellY}×${ammoShellZ}mm • ${ammoTotalRounds} Rds (${currentCalSpec.short})`
-                  : `${cargoWidth}×${cargoLength}×${cargoHeight * 2}mm • ${cargoCompX * cargoCompY} Cells`}
+                  ? `${ammoShellX}×${ammoShellY}×${ammoShellZ}mm • ${ammoTotalRounds} ${t('rdsLabel')} (${currentCalSpec.short})`
+                  : activeTab === 'orbital'
+                    ? `${orbitalSize}×${orbitalSize}×${orbitalTotalHeightMm}mm • ${t('trays4')} (${orbitalDepth}mm)`
+                    : `${cargoWidth}×${cargoLength}×${cargoHeight * 2}mm • ${cargoCompX * cargoCompY} ${t('cellsWord')}`}
             </span>
             {isEtsyMode ? (
               <span className="px-2.5 py-0.5 rounded bg-[#3b1526] border border-[#f43f5e]/60 text-xs font-bold text-[#fecdd3]">
-                Etsy Tier: {activeTab === 'bench' ? sizePreset : activeTab === 'ammo' ? `${ammoTotalRounds} Rds` : cargoPreset}
+                Etsy:{' '}
+                {activeTab === 'bench'
+                  ? tiers === 0
+                    ? `${t('lidOnly')} ($${calculatePrice().toFixed(0)})`
+                    : benchLidStyle === 0
+                      ? `${t('addonShort')} ${height}mm ($${calculatePrice().toFixed(0)})`
+                      : `${sizePreset} ($${calculatePrice().toFixed(0)})`
+                  : activeTab === 'ammo'
+                    ? `${ammoTotalRounds} ${t('rdsLabel')} ($${calculatePrice().toFixed(0)})`
+                    : activeTab === 'orbital'
+                      ? `${orbitalTierName} ($${calculatePrice().toFixed(0)})`
+                      : `${cargoPreset} ($${calculatePrice().toFixed(0)})`}
               </span>
             ) : (
               <span className="text-lg font-black text-[#38bdf8]">${calculatePrice().toFixed(2)}</span>
             )}
           </div>
 
+          {!isEtsyMode && cart.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setModalTab('spec');
+                setShowModal(true);
+              }}
+              className="w-full py-1.5 px-3 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-between transition-colors"
+            >
+              <span className="flex items-center gap-1.5">
+                <ShoppingCart size={14} />
+                {t('viewCart')} ({cart.reduce((s, i) => s + i.quantity, 0)}{' '}
+                {cart.reduce((s, i) => s + i.quantity, 0) === 1 ? t('item') : t('items')})
+              </span>
+              <span className="font-mono text-white">
+                ${cart.reduce((s, i) => s + i.price * i.quantity, 0).toFixed(2)}
+              </span>
+            </button>
+          )}
           <button
             onClick={handleOpenSpecModal}
             className="w-full py-2.5 px-4 rounded-lg font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 bg-[#f43f5e] hover:bg-[#fb7185] text-white shadow-lg"
           >
             <FileText size={15} />{' '}
             {isEtsyMode
-              ? `Get Etsy Design Code (${
-                  activeTab === 'bench'
-                    ? sizePreset
-                    : activeTab === 'ammo'
-                    ? `${ammoTotalRounds} Rds ${currentCalSpec.short}`
+              ? `${t('getEtsyCode')} (${activeTab === 'bench'
+                ? sizePreset
+                : activeTab === 'ammo'
+                  ? `${ammoTotalRounds} Rds ${currentCalSpec.short}`
+                  : activeTab === 'orbital'
+                    ? orbitalTierName
                     : cargoPreset
-                })`
-              : `Review Spec & Checkout ($${calculatePrice().toFixed(2)})`}
+              })`
+              : `${t('reviewCheckout')} ($${calculatePrice().toFixed(2)})`}
           </button>
         </div>
       </aside>
@@ -5618,9 +6919,8 @@ Date: ${new Date().toISOString()}
       <main className="flex-1 h-[44dvh] md:h-full min-h-0 flex flex-col relative bg-[#0d121d] overflow-hidden">
         {statusBanner && (
           <div
-            className={`px-4 py-2 text-xs font-semibold flex items-center justify-between ${
-              statusBanner.type === 'error' ? 'bg-red-900/90 text-red-100' : 'bg-emerald-900/90 text-emerald-100'
-            }`}
+            className={`px-4 py-2 text-xs font-semibold flex items-center justify-between ${statusBanner.type === 'error' ? 'bg-red-900/90 text-red-100' : 'bg-emerald-900/90 text-emerald-100'
+              }`}
           >
             <span>{statusBanner.text}</span>
             <button onClick={() => setStatusBanner(null)} className="ml-4 font-bold">
@@ -5631,10 +6931,10 @@ Date: ${new Date().toISOString()}
 
         {/* ADD shrink-0 HERE AND REMOVE overflow-hidden */}
         <header className="relative shrink-0 bg-[#0f172a] border-b border-[#1e293b] px-2.5 md:px-4 py-2.5 flex flex-col gap-2.5 z-20">
-  
+
           {/* TOP ROW: Logo on left, Bug Report on right */}
           <div className="flex items-center justify-between w-full shrink-0">
-            
+
             <img
               src="/textlogo.png"
               onError={(e) => {
@@ -5644,38 +6944,38 @@ Date: ${new Date().toISOString()}
               alt="FieldMatrix Logo"
               className="h-8 w-auto max-w-[220px] object-contain drop-shadow pointer-events-none"
             />
-            
+
             {/* ---> BUG REPORT BUTTON <--- */}
             <a
               href={getBugReportMailto()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-700/80 border border-slate-700 rounded-lg transition-colors cursor-pointer"
-              title="Report an issue or bug with this configuration or this page"
+              title={t('reportBugTitle')}
             >
-              <svg 
-                className="w-3.5 h-3.5 text-amber-400" 
-                fill="none" 
-                stroke="currentColor" 
+              <svg
+                className="w-3.5 h-3.5 text-amber-400"
+                fill="none"
+                stroke="currentColor"
                 viewBox="0 0 24 24"
               >
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
               </svg>
-              <span className="hidden sm:inline">Report a Bug</span>
+              <span className="hidden sm:inline">{t('reportBug')}</span>
             </a>
 
           </div>
 
           {/* BOTTOM ROW: Controls pushed down safely in a scrollable bar */}
           <div className="flex items-center gap-3 overflow-x-auto whitespace-nowrap pb-1 w-full scrollbar-thin scrollbar-thumb-[#1e293b]">
-            
+
             <span className="text-xs font-bold uppercase tracking-wider text-[#38bdf8] flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              <Sparkles size={14} /> 3D Preview
+              <Sparkles size={14} /> {t('preview3d')}
             </span>
 
             {activeTab !== 'ammo' && (
               activeTab === 'bench' ? (
                 <div className="flex items-center gap-2 bg-[#151e31] px-2.5 py-1 rounded-lg border border-[#1e293b] shrink-0">
                   <span className="text-[11px] font-semibold tabular-nums min-w-[115px]">
-                    Swing Drawers ({Math.round(swingOpenAmount * 100)}%):
+                    {t('slideDrawers')} ({Math.round(swingOpenAmount * 100)}%):
                   </span>
                   <input
                     type="range"
@@ -5687,10 +6987,25 @@ Date: ${new Date().toISOString()}
                     className="w-24 box-studio-slider"
                   />
                 </div>
+              ) : activeTab === 'orbital' ? (
+                <div className="flex items-center gap-2 bg-[#151e31] px-2.5 py-1 rounded-lg border border-emerald-500/40 shrink-0">
+                  <span className="text-[11px] font-semibold tabular-nums min-w-[118px] text-emerald-300">
+                    {t('twistKnob')} ({Math.round((orbitalOpenAngle / 45) * 100)}%):
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="45"
+                    step="0.5"
+                    value={orbitalOpenAngle}
+                    onChange={(e) => setOrbitalOpenAngle(parseFloat(e.target.value))}
+                    className="w-24 box-studio-slider"
+                  />
+                </div>
               ) : (
                 <div className="flex items-center gap-2 bg-[#151e31] px-2.5 py-1 rounded-lg border border-[#1e293b] shrink-0">
                   <span className="text-[11px] font-semibold tabular-nums min-w-[98px]">
-                    Lid Hinge ({foldAngle}°):
+                    {t('lidHinge')} ({foldAngle}°):
                   </span>
                   <input
                     type="range"
@@ -5712,42 +7027,40 @@ Date: ${new Date().toISOString()}
               <>
                 <button
                   onClick={() => setExplodedView(!explodedView)}
-                  className={`px-2 py-1 rounded text-xs border shrink-0 ${
-                    explodedView ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]' : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
-                  }`}
+                  className={`px-2 py-1 rounded text-xs border shrink-0 ${explodedView ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]' : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
+                    }`}
                 >
-                  Exploded
+                  {t('exploded')}
                 </button>
                 <button
                   onClick={() => setXrayMode(!xrayMode)}
-                  className={`px-2 py-1 rounded text-xs border shrink-0 ${
-                    xrayMode ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]' : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
-                  }`}
+                  className={`px-2 py-1 rounded text-xs border shrink-0 ${xrayMode ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]' : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
+                    }`}
                 >
-                  X-Ray
+                  {t('xray')}
                 </button>
               </>
             )}
-            
+
             <button
               onClick={() => setShowDimensions(!showDimensions)}
-              className={`px-2 py-1 rounded text-xs border flex items-center gap-1 shrink-0 ${
-                showDimensions ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#38bdf8]' : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
-              }`}
+              className={`px-2 py-1 rounded text-xs border flex items-center gap-1 shrink-0 ${showDimensions ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#38bdf8]' : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8]'
+                }`}
             >
-              <Eye size={12} /> Dimensions
+              <Eye size={12} /> {t('dimensions')}
             </button>
-            
+
             <button
               onClick={fitCameraToModel}
               className="px-2 py-1 rounded text-xs bg-[#151e31] border border-[#1e293b] text-[#e2e8f0] flex items-center gap-1 shrink-0"
             >
-              <Maximize2 size={12} /> Fit
+              <Maximize2 size={12} /> {t('fit')}
             </button>
-            
+
             <button
               onClick={() => {
                 setSwingOpenAmount(0);
+                setOrbitalOpenAngle(0);
                 setOpenDrawersMap({});
                 setFoldAngle(35);
                 setAmmoHingeAngle(0);
@@ -5755,14 +7068,14 @@ Date: ${new Date().toISOString()}
               }}
               className="px-2 py-1 rounded text-xs bg-[#151e31] border border-[#1e293b] text-[#94a3b8] flex items-center gap-1 shrink-0"
             >
-              <RotateCcw size={12} /> Reset
+              <RotateCcw size={12} /> {t('reset')}
             </button>
 
             {activeTab === 'ammo' && (
               <>
                 <div className="flex items-center gap-2 px-3 py-1 rounded border bg-[#151e31] border-[#1e293b] text-xs text-[#94a3b8] shrink-0">
                   <span className="uppercase tracking-wider text-[10px] font-bold tabular-nums min-w-[102px]">
-                    Lid Hinge ({ammoHingeAngle}°)
+                    {t('lidHinge')} ({ammoHingeAngle}°)
                   </span>
                   <input
                     type="range"
@@ -5774,24 +7087,23 @@ Date: ${new Date().toISOString()}
                     className="w-24 accent-amber-500 cursor-pointer"
                   />
                 </div>
-                
+
                 <div className="flex items-center gap-1 px-1 py-1 rounded border bg-[#151e31] border-[#1e293b] shrink-0">
-                  <span className="text-[#94a3b8] text-[10px] uppercase font-bold tracking-wider px-2">Tray:</span>
+                  <span className="text-[#94a3b8] text-[10px] uppercase font-bold tracking-wider px-2">{t('tray')}:</span>
                   {['seated', 'extracted', 'bench'].map((pose) => (
                     <button
                       key={pose}
                       onClick={() => setAmmoTrayPose(pose)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase transition-colors ${
-                        ammoTrayPose === pose
-                          ? 'bg-amber-500 text-slate-900'
-                          : 'text-[#94a3b8] hover:text-white'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase transition-colors ${ammoTrayPose === pose
+                        ? 'bg-amber-500 text-slate-900'
+                        : 'text-[#94a3b8] hover:text-white'
+                        }`}
                     >
-                      {pose === 'seated' ? 'Seated' : pose === 'extracted' ? 'Extracted' : 'Bench'}
+                      {pose === 'seated' ? t('poseSeated') : pose === 'extracted' ? t('poseExtracted') : t('poseBench')}
                     </button>
                   ))}
                 </div>
-                
+
                 <label className="flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded border bg-[#151e31] border-[#1e293b] shrink-0">
                   <input
                     type="checkbox"
@@ -5799,9 +7111,9 @@ Date: ${new Date().toISOString()}
                     onChange={(e) => setShowAmmoRounds(e.target.checked)}
                     className="accent-amber-500"
                   />
-                  <span className="text-amber-400 text-[10px] font-bold uppercase tracking-wider">Show Rounds</span>
+                  <span className="text-amber-400 text-[10px] font-bold uppercase tracking-wider">{t('showRounds')}</span>
                 </label>
-                
+
                 <label className="flex items-center gap-1.5 cursor-pointer px-2 py-1 rounded border bg-[#151e31] border-[#1e293b] shrink-0">
                   <input
                     type="checkbox"
@@ -5809,14 +7121,66 @@ Date: ${new Date().toISOString()}
                     onChange={(e) => setShowMagnetXray(e.target.checked)}
                     className="accent-cyan-500"
                   />
-                  <span className="text-cyan-400 text-[10px] font-bold uppercase tracking-wider">Magnet X-Ray</span>
+                  <span className="text-cyan-400 text-[10px] font-bold uppercase tracking-wider">{t('magnetXray')}</span>
                 </label>
               </>
             )}
           </div>
         </header>
 
-        <div ref={mountRef} className="flex-1 w-full min-h-0 relative overflow-hidden cursor-grab active:cursor-grabbing touch-none" />
+        <div className="flex-1 w-full min-h-0 relative overflow-hidden">
+          {/* Three.js Canvas Mount */}
+          <div
+            ref={mountRef}
+            className="w-full h-full cursor-grab active:cursor-grabbing touch-none"
+          />
+
+          {/* Top-Left Assembled Dimensions HUD (mm + inches) */}
+          {(() => {
+            const d =
+              activeTab === 'bench'
+                ? { w: width, l: depth, h: totalStackedHeightMm }
+                : activeTab === 'ammo'
+                  ? { w: ammoShellX, l: ammoShellY, h: ammoShellZ }
+                  : activeTab === 'orbital'
+                    ? { w: orbitalSize, l: orbitalSize, h: orbitalTotalHeightMm }
+                    : { w: cargoWidth, l: cargoLength, h: cargoHeight * 2 };
+            const toIn = (mm) => (mm / 25.4).toFixed(1);
+
+            return (
+              <div className="pointer-events-none absolute top-3 left-3 z-10 px-3 py-2 rounded-lg bg-[#0f172a]/85 backdrop-blur-sm border border-[#1e293b] shadow-lg">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-[#38bdf8]">
+                  {t('assembledSize')}
+                </div>
+                <div className="text-xs font-mono font-bold text-white leading-snug">
+                  {d.w} × {d.l} × {d.h} mm
+                </div>
+                <div className="text-[10px] font-mono text-[#94a3b8]">
+                  {toIn(d.w)}{t('inchUnit')} {t('dimW')} × {toIn(d.l)}{t('inchUnit')} {t('dimD')} × {toIn(d.h)}{t('inchUnit')} {t('dimH')}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Bottom-Center Dismissible 3D Controls Hint */}
+          {showViewportHint && (
+            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[92%]">
+              <div className="pointer-events-auto flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-[#0f172a]/85 backdrop-blur-sm border border-[#38bdf8]/30 text-[11px] text-[#cbd5e1] shadow-lg whitespace-nowrap">
+                <span>
+                  {activeTab === 'bench' ? t('hintBench') : t('hintDefault')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowViewportHint(false)}
+                  className="text-[#94a3b8] hover:text-white font-bold leading-none pl-1"
+                  title={t('dismissHint')}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );

@@ -14,8 +14,22 @@ if (!admin.apps.length) {
 const db = admin.firestore();
 const SQUARE_LOCATION_ID = "L0AEGY4GZYTDR";
 
+const ALLOWED_ORIGINS = [
+  "https://shop.field-matrix.ca",
+  "https://www.field-matrix.ca",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+];
+
+const MIN_PRICE_BY_PREFIX = {
+  "BENCH-": 24,
+  "CARGO-": 15,
+  "AMMO-": 30,
+  "ORBITAL-": 35,
+};
+
 exports.createCheckoutLink = onRequest(
-    {secrets: [squareAccessToken], cors: true},
+    {secrets: [squareAccessToken], cors: ALLOWED_ORIGINS},
     async (req, res) => {
       if (req.method === "OPTIONS") {
         res.status(204).send("");
@@ -101,8 +115,17 @@ exports.createCheckoutLink = onRequest(
             }
           }
 
+          const matchedPrefix = Object.keys(MIN_PRICE_BY_PREFIX).find((p) =>
+            code.startsWith(p),
+          );
+          if (!matchedPrefix) {
+            throw new Error(`Unrecognized design code at item ${index + 1}.`);
+          }
+          const minPrice = MIN_PRICE_BY_PREFIX[matchedPrefix];
           const isBadPrice =
-            isNaN(verifiedPrice) || verifiedPrice < 5 || verifiedPrice > 2000;
+            isNaN(verifiedPrice) ||
+            verifiedPrice < minPrice ||
+            verifiedPrice > 2000;
           if (isBadPrice) {
             const errMsg =
               `Invalid price at item ${index + 1}: ${verifiedPrice}`;
@@ -140,7 +163,7 @@ exports.createCheckoutLink = onRequest(
             lineItems: lineItems,
           },
           checkoutOptions: {
-            redirectUrl: "https://field-matrix.glitchygrizzly.com/success",
+            redirectUrl: "https://shop.field-matrix.ca/success",
             askForShippingAddress: true,
             shippingFee: {
               name: shippingLabel,
