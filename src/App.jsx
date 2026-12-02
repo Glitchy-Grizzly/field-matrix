@@ -219,9 +219,9 @@ const PRODUCT_CATALOG = {
     etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
     etsyUrlsByCategory: {
       Rimfire: 'https://www.etsy.com/ca/listing/4629029668',
-      Pistol: 'https://www.etsy.com/shop/FieldMatrix3D',
-      Rifle: 'https://www.etsy.com/shop/FieldMatrix3D',
-      Shotgun: 'https://www.etsy.com/shop/FieldMatrix3D',
+      Pistol: 'https://www.etsy.com/ca/listing/4629668569',
+      Rifle: 'https://www.etsy.com/ca/listing/4629731593',
+      Shotgun: 'https://www.etsy.com/ca/listing/4629752306',
     },
     hasOpenScadGenerator: true
   },
