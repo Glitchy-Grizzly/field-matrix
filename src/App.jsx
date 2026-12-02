@@ -26,7 +26,9 @@ import {
   Code,
   Shield,
   ShoppingCart,
-  Disc
+  Disc,
+  Sun,
+  Moon
 } from 'lucide-react';
 
 import {
@@ -982,6 +984,9 @@ export default function App() {
   const [explodedView, setExplodedView] = useState(false);
   const [xrayMode, setXrayMode] = useState(false);
   const [showDimensions, setShowDimensions] = useState(true);
+  const [studioBg, setStudioBg] = useState('dark'); // 'dark' | 'light'
+  const sceneRef = useRef(null);
+  const gridRef = useRef(null);
   const [showViewportHint, setShowViewportHint] = useState(true);
 
   // ==========================================
@@ -3306,12 +3311,40 @@ Date: ${new Date().toISOString()}
     fitCameraToModel();
   }, [activeTab, fitCameraToModel]);
 
+  // Instant Dark / Light Studio backdrop switch (no model rebuild required)
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const isLight = studioBg === 'light';
+    scene.background = new THREE.Color(isLight ? '#e2e8f0' : '#1b2434');
+    if (gridRef.current) {
+      scene.remove(gridRef.current);
+      if (gridRef.current.geometry) gridRef.current.geometry.dispose();
+      if (gridRef.current.material) {
+        const mats = Array.isArray(gridRef.current.material)
+          ? gridRef.current.material
+          : [gridRef.current.material];
+        mats.forEach((m) => m.dispose());
+      }
+    }
+    const nextGrid = new THREE.GridHelper(
+      600,
+      30,
+      isLight ? 0x64748b : 0x38bdf8,
+      isLight ? 0xcbd5e1 : 0x2c3b54
+    );
+    nextGrid.position.y = 0;
+    scene.add(nextGrid);
+    gridRef.current = nextGrid;
+  }, [studioBg]);
+
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0d121d');
+    scene.background = new THREE.Color('#1b2434');
+    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
       40,
@@ -3327,20 +3360,23 @@ Date: ${new Date().toISOString()}
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xf1f5f9, 0.85));
+    scene.add(new THREE.AmbientLight(0xf1f5f9, 0.75));
+    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.6));
 
-    const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.15);
+    const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.2);
     dirLight1.position.set(260, 480, 340);
     dirLight1.castShadow = true;
     scene.add(dirLight1);
 
-    const dirLight2 = new THREE.DirectionalLight(0x38bdf8, 0.35);
-    dirLight2.position.set(-280, 200, -220);
+    // Cool rear-left studio rim light so Black PETG edges, ribs & latches pop sharply
+    const dirLight2 = new THREE.DirectionalLight(0xe0f2fe, 0.75);
+    dirLight2.position.set(-260, 320, -300);
     scene.add(dirLight2);
 
-    const gridHelper = new THREE.GridHelper(600, 30, 0x0ea5e9, 0x1e293b);
+    const gridHelper = new THREE.GridHelper(600, 30, 0x38bdf8, 0x2c3b54);
     gridHelper.position.y = 0;
     scene.add(gridHelper);
+    gridRef.current = gridHelper;
 
     const modelGroup = new THREE.Group();
     scene.add(modelGroup);
@@ -7048,6 +7084,18 @@ Date: ${new Date().toISOString()}
                 }`}
             >
               <Eye size={12} /> {t('dimensions')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStudioBg((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className={`px-2 py-1 rounded text-xs border flex items-center gap-1 shrink-0 transition-colors ${studioBg === 'light'
+                ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                : 'bg-[#151e31] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                }`}
+            >
+              {studioBg === 'light' ? <Moon size={12} /> : <Sun size={12} />}{' '}
+              {studioBg === 'light' ? t('darkStudio') : t('lightStudio')}
             </button>
 
             <button

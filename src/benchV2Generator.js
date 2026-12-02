@@ -12,6 +12,7 @@ export function generateBenchShellSCAD({
     depth = 150,
     height = 50,
     numDrawers = 2,
+    parkDetentDepth = 0.45,
 } = {}) {
     return `// ==========================================
 // THE BENCH MATRIX V2 - SHELL (${width}x${depth}x${height}mm | ${numDrawers}-Bay)
@@ -22,6 +23,7 @@ width = ${width};
 depth = ${depth};  
 height = ${height};  // 35 (Trace), 50 (Trail), 70 (Pursuit), 100 (Frontier)
 num_drawers = ${numDrawers}; 
+park_detent_depth = ${parkDetentDepth}; // Stowed latch detent dome protrusion (0.35=light, 0.45=crisp)
 
 /* [Hidden] */
 wall = 2.4; 
@@ -65,10 +67,10 @@ module bench_shell() {
             }
         }
         
-        // 3. Hollow Out Each Individual Drawer Bay
+        // 3. Hollow Out Each Individual Drawer Bay (2.5mm thick back wall for flush 8x2mm magnets)
         for (i = [0 : num_drawers - 1]) {
             bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
-            translate([bay_center_x, -wall/2, 0])
+            translate([bay_center_x, -2.5, 0])
                 cube([bay_w, depth, height - (wall*2)], center=true);
         }
         
@@ -91,12 +93,12 @@ module bench_shell() {
             }
         }
 
-        // 4c. Exterior Rear Magnet Pockets on Back Wall (+Y = depth/2, 8.2mm dia x 0.75mm deep -> 0.45mm skin)
+        // 4c. Exterior Rear Magnet Pockets on Back Wall (+Y = depth/2, 8.2mm dia x 2.05mm deep -> flush 8x2mm magnet + 0.45mm skin)
         for (i = [0 : num_drawers - 1]) {
             bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
             translate([bay_center_x, depth/2 + 0.05, 0])
                 rotate([90, 0, 0])
-                cylinder(h = 0.75, d = 8.2, $fn = 48);
+                cylinder(h = 2.10, d = 8.2, $fn = 48);
         }
         
         // 5. Clean M3x30mm Clearance Bore, Counterbore & Self-Tapping Blind Socket
@@ -128,24 +130,24 @@ module bench_shell() {
             translate([side * (width/2 + 0.1), -latch_offset + latch_w/2 + 6.5, height/2 - 3.1])
                 cube([0.2, 0.2, 2.2], center=true);
         }
-        // Outer 1.0mm downward locking barb (X = +4.7..+6.5, Z = height/2 - 4.2 .. height/2 - 5.2) creating a true snap-in notch behind it
+        // Outer 0.45mm downward locking barb (X = +4.7..+6.5, Z = height/2 - 4.2 .. height/2 - 4.65) for tight zero-rattle tier lock
         hull() {
-            translate([side * (width/2 + 5.6), -latch_offset, height/2 - 4.7])
-                cube([1.8, latch_w, 1.0], center=true);
+            translate([side * (width/2 + 5.6), -latch_offset, height/2 - 4.425])
+                cube([1.8, latch_w, 0.45], center=true);
             translate([side * (width/2 + 4.7), -latch_offset + latch_w/2 + 2.0, height/2 - 3.1])
                 cube([0.2, 0.2, 2.2], center=true);
         }
-        // Crisp Parking Detent on the flat face of the Bottom Ear (12mm above pivot, +1.1mm extra reach to engage 16.4mm latch cleanly)
-        translate([side * (width/2 + hole_offset_x + 1.2), -latch_offset + latch_w/2 - 0.7, -height/2 + 20])
-          rotate([45, 0, 0])
-          cube([2.4, 2.2, 2.2], center=true);
+        // Smooth low-profile Parking Detent Dome on Bottom Ear (R = 12.41mm from M3 pivot, matches latch dimple at ~174° stowed)
+        translate([side * (width/2 + hole_offset_x - 2.0), -latch_offset + latch_w/2, -height/2 + 20.25])
+            scale([1.4, park_detent_depth, 1.4])
+            sphere(r = 1.0, $fn = 32);
     }
 
-    // 7. Bottom Stacking Pegs
+    // 7. Bottom Stacking Pegs (tightened 0.12mm radial clearance, 1.3mm height for zero side-to-side wobble)
     for (x = [-width/2 + 15, width/2 - 15]) {
         for (y = [-depth/2 + 15, depth/2 - 15]) {
-            translate([x, y, -height/2 - (dimple_depth - 0.2)])
-                cylinder(h=dimple_depth - 0.2 + 0.05, r1=dimple_r_inner - 0.2, r2=dimple_r_outer - 0.2, $fn=64); 
+            translate([x, y, -height/2 - (dimple_depth - 0.1)])
+                cylinder(h=dimple_depth - 0.1 + 0.05, r1=dimple_r_inner - 0.12, r2=dimple_r_outer - 0.12, $fn=64); 
         }
     }
 
@@ -158,17 +160,17 @@ module bench_shell() {
                 for (side = [-1, 1]) {
                     rail_x = bay_center_x + side * (bay_w/2);
                     // Front setback 6.5mm behind shell face (clears 2.4mm faceplate + 2.0mm ungrooved drawer front + 1.6mm travel + 0.5mm margin)
-                    // Rear end seats directly on inner back wall (+depth/2 - 1.2) for zero-overhang back-wall printing
-                    translate([rail_x, 2.65, 0])
+                    // Rear end seats directly on inner 2.5mm back wall (+depth/2 - 2.5) for zero-overhang back-wall printing
+                    translate([rail_x, 2.0, 0])
                         rotate([0, 45, 0])
-                        cube([2.6, depth - 7.7, 2.6], center=true);
+                        cube([2.6, depth - 9.0, 2.6], center=true);
                 }
 
-                // 1.05mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
+                // 1.25mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
                 hull() {
-                    translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.45])
-                        cube([max(12, bay_w - 14), 2.4, 1.20], center=true);
-                    translate([bay_center_x, -depth/2 + 10.25, height/2 - wall + 0.05])
+                    translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.55])
+                        cube([max(12, bay_w - 14), 2.4, 1.40], center=true);
+                    translate([bay_center_x, -depth/2 + 10.45, height/2 - wall + 0.05])
                         cube([max(12, bay_w - 14), 0.2, 0.2], center=true);
                 }
             }
@@ -214,7 +216,7 @@ bay_w = (shell_w - (wall * (num_drawers + 1))) / num_drawers;
 face_w = bay_w - 0.4; // Framed cleanly inside each individual bay! 
 
 drawer_w = bay_w - 0.8;
-drawer_d = shell_d - (wall * 2) - 0.4;
+drawer_d = shell_d - (wall * 2) - 1.7; // Trimmed 1.3mm for flush 2.5mm shell back wall
 drawer_h = shell_h - (wall * 2) - 1.2;
 d_wall = 3.6; 
 inner_wall = 1.68; // Exact 4x 0.42mm line width for solid gap-free Bambu walls
@@ -278,9 +280,9 @@ module drawer() {
 
         // Local origin at front face of faceplate, Z = 0
         translate([0, -1.2, -face_h/2]) {
-            // A. Flush Upper Label U-Channel (4.6mm thin, sits cleanly against faceplate)
+            // A. Flush Upper Label U-Channel (3.6mm slim profile for 1.2mm label plates)
             lbl_h = 15.0;
-            lbl_d = 4.6;
+            lbl_d = 3.6;
             lbl_z = face_h - lbl_h; // Flush with top of faceplate (leaves ~14.8mm below on 35mm Trace)
             difference() {
                 hull() {
@@ -290,12 +292,12 @@ module drawer() {
                     translate([0, -0.4, lbl_z - 2.5])
                         cube([track_w, 0.8, 0.8], center=true);
                 }
-                // Inner Slide-In Label Slot (2.4mm deep for 2.0mm plate, open top)
+                // Inner Slide-In Label Slot (1.6mm deep for 1.2mm plate, open top)
                 translate([0, -lbl_d/2 - 0.1, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 4.0, 2.4, lbl_h], center=true);
+                    cube([track_w - 4.0, 1.6, lbl_h], center=true);
                 // Front Viewing Window
                 translate([0, -lbl_d, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 8.0, 3.0, lbl_h], center=true);
+                    cube([track_w - 8.0, 2.4, lbl_h], center=true);
             }
 
             // B. Slim Ergonomic Finger Pull (8.5mm deep, 45-deg chamfered lip)
@@ -320,12 +322,12 @@ module drawer() {
         }
     }
 
-    // 4. Mated Rear-Top Pull-Out Catch Tab (0.45mm vertical-front stop + 20-deg rear insertion ramp, engages 1.05mm shell ceiling lip)
+    // 4. Mated Rear-Top Pull-Out Catch Tab (0.55mm vertical-front stop + 20-deg rear insertion ramp, engages 1.25mm shell ceiling lip)
     catch_w = min(18, max(10, drawer_w - 20));
     hull() {
         translate([0, drawer_d/2 - 1.2, drawer_h - 0.1])
             cube([catch_w, 2.4, 0.2], center=true);
-        translate([0, drawer_d/2 - 1.8, drawer_h + 0.40])
+        translate([0, drawer_d/2 - 1.8, drawer_h + 0.50])
             cube([catch_w, 1.2, 0.1], center=true);
     }
 }
@@ -471,8 +473,8 @@ module bench_lid() {
     
     for (x = [-width/2 + 15, width/2 - 15]) {
         for (y = [-depth/2 + 15, depth/2 - 15]) {
-            translate([x, y, -lid_h/2 - (dimple_depth - 0.2)])
-                cylinder(h=dimple_depth - 0.2 + 0.05, r1=dimple_r_inner - 0.2, r2=dimple_r_outer - 0.2, $fn=64); 
+            translate([x, y, -lid_h/2 - (dimple_depth - 0.1)])
+                cylinder(h=dimple_depth - 0.1 + 0.05, r1=dimple_r_inner - 0.12, r2=dimple_r_outer - 0.12, $fn=64); 
         }
     }
 }
@@ -550,9 +552,10 @@ if (lid_style == 3 && show_handle) {
 export function generateBenchLatchSCAD({
     latchW = 16.4,
     pivotToHook = 13.6,
-    toothBite = 0.18,
+    toothBite = 0.20,
     spineR = 1.5,
     tabReach = 10.5,
+    parkDetentDepth = 0.45,
 } = {}) {
     return `// ==========================================
 // THE BENCH MATRIX V2 - FINGERTIP CAM LATCH
@@ -561,15 +564,16 @@ export function generateBenchLatchSCAD({
 /* [Latch Dimensions & Tuning] */
 latch_w = ${latchW};          // Axial width (0.6mm total clearance inside 17.0mm ear gap)
 pivot_to_hook = ${pivotToHook};   // Tensioned span from M3 pin to Catch Hook
-tooth_bite = ${toothBite};        // Snap-over lock interference (0.12=light, 0.18=crisp fingertip, 0.28=firm)
+tooth_bite = ${toothBite};        // Snap-over lock interference past 0.45mm barb (0.15=light, 0.20=crisp tight lock, 0.28=firm)
 spine_r = ${spineR};              // Spine half-thickness (1.5 -> 3.0mm flexible PETG spring spine)
 tab_reach = ${tabReach};          // Outward thumb-lever reach from pivot (zero extra vertical height)
+park_detent_depth = ${parkDetentDepth}; // Matches shell parking dome depth (0.45mm)
 
 /* [Hidden] */
 $fn = 64;
 
 module bench_latch() {
-    tooth_y = -13.2 + tooth_bite;
+    tooth_y = -12.65 + tooth_bite; // Seats just 0.25mm below -12.20mm catch bar (eliminates vertical tier rattle)
     difference() {
         union() {
             linear_extrude(height = latch_w, center = true) {
@@ -584,15 +588,15 @@ module bench_latch() {
                         translate([3.5, -6.0]) circle(r = spine_r);
                         translate([3.6, -pivot_to_hook - 1.0]) circle(r = 1.6);
                     }
-                    // Mated upward-pointing locking tooth (0.18mm snap-over + ~26-deg release cam ramp for effortless fingertip unlatching)
+                    // Mated upward-pointing locking tooth (0.20mm snap-over past 0.45mm barb + ~26-deg release cam ramp)
                     polygon(points = [
-                        [2.2, -13.65],
-                        [0.8, -13.65],
+                        [2.2, -13.10],
+                        [0.8, -13.10],
                         [-0.5, tooth_y],
                         [-2.4, tooth_y],
-                        [-2.4, -14.3],
-                        [1.8, -16.0],
-                        [4.8, -14.6]
+                        [-2.4, -14.0],
+                        [1.8, -15.8],
+                        [4.8, -14.4]
                     ]);
                     // Extended ergonomic thumb-pull shelf (total vertical reach 16.4mm -> clears 35mm Trace stowed/closed latches)
                     hull() {
@@ -609,9 +613,9 @@ module bench_latch() {
         // M3 pivot clearance bore (3.8mm dia for zero-bind rotation, clears full tapered collar)
         cylinder(h = latch_w + 10, r = 1.9, center = true);
 
-        // Generous inner pocket clearing the 1.0mm outer barb (X = -0.3..+2.1mm, Y = -9.1..-13.5mm)
-        translate([0.9, -11.3, 0])
-            cube([2.4, 4.4, latch_w + 2], center = true);
+        // Generous inner pocket clearing the 0.45mm outer barb (X = -0.3..+2.1mm, Y = -8.85..-12.85mm)
+        translate([0.9, -10.85, 0])
+            cube([2.4, 4.0, latch_w + 2], center = true);
 
         // Tactile finger grip grooves along outer spine
         for (gy = [-6.0, -9.0, -12.0]) {
@@ -619,13 +623,10 @@ module bench_latch() {
                 cylinder(h = latch_w + 2, r = 0.55, center = true);
         }
 
-        // Parking detent V-notch + 45-deg outer lead-in chamfer on Bottom-Ear face (Z = -latch_w/2, 100% support-free)
+        // Mated shallow parking detent dimple on Bottom-Ear face (R = 12.45mm from pivot, matches shell 0.45mm dome cleanly)
         translate([3.3, -12.0, -latch_w / 2])
-            rotate([45, 0, 0])
-            cube([2.2, 2.6, 2.6], center = true);
-        translate([5.3, -12.0, -latch_w / 2])
-            rotate([0, -45, 0])
-            cube([2.4, 3.4, 2.4], center = true);
+            scale([1.6, 1.6, park_detent_depth + 0.25])
+            sphere(r = 1.0, $fn = 32);
     }
 }
 
@@ -673,8 +674,8 @@ export function generateBenchLabelSCAD({
 
 plate_w = ${plateW};
 plate_h = 13.0;
-plate_t = 2.0; // Base thickness (Shell color)
-text_h  = 0.8; // Embossed text height (Drawer color)
+plate_t = 1.2; // Slim backer plate thickness (Shell color, matches 1.6mm drawer U-slot)
+text_h  = 0.6; // Embossed text height (Drawer color)
 
 labels = ${scadArrayStr};
 
@@ -772,11 +773,12 @@ ear_t_top = 10.5;     // Top ear thickness (4.0mm counterbore + 8.0mm seat)
 latch_boss_t = 8.5;   // Outward reach of hinge ears from box wall
 hole_offset_x = 4.8;  // M3 screw centerline (1.4mm open air behind latch pivot)
 latch_offset = 0;     // Centered on side walls (aligned directly under carry handle for balanced lift)
+park_detent_depth = 0.45; // Stowed latch detent dome protrusion (0.35=light, 0.45=crisp)
 
 bay_w = (width - (wall * (num_drawers + 1))) / num_drawers;
 face_w = bay_w - 0.4;
 drawer_w = bay_w - 0.8;
-drawer_d = depth - (wall * 2) - 0.4;
+drawer_d = depth - (wall * 2) - 1.7; // Trimmed 1.3mm for flush 2.5mm shell back wall
 drawer_h = height - (wall * 2) - 1.2;
 d_wall = 3.6;
 inner_wall = 1.68; // Exact 4x 0.42mm line width for solid gap-free Bambu walls
@@ -810,7 +812,7 @@ module bench_shell() {
         }
         for (i = [0 : num_drawers - 1]) {
             bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
-            translate([bay_center_x, -wall/2, 0])
+            translate([bay_center_x, -2.5, 0])
                 cube([bay_w, depth, height - (wall*2)], center=true);
         }
         for (x = [-width/2 + 15, width/2 - 15]) {
@@ -847,12 +849,12 @@ module bench_shell() {
                     cylinder(h = 5.5, r = 1.35, center=true, $fn=32);
             }
 
-            // 4c. Exterior Rear Magnet Pockets on Back Wall (+Y = depth/2, 8.2mm dia x 0.75mm deep -> 0.45mm skin)
+            // 4c. Exterior Rear Magnet Pockets on Back Wall (+Y = depth/2, 8.2mm dia x 2.05mm deep -> flush 8x2mm magnet + 0.45mm skin)
             for (i = [0 : num_drawers - 1]) {
                 bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
                 translate([bay_center_x, depth/2 + 0.05, 0])
                     rotate([90, 0, 0])
-                    cylinder(h = 0.75, d = 8.2, $fn = 48);
+                    cylinder(h = 2.10, d = 8.2, $fn = 48);
             }
         }
             // 6. Standalone Support-Free Top Catch Hook + Flat-Rib Parking Detent
@@ -865,20 +867,20 @@ module bench_shell() {
                         cube([0.2, 0.2, 2.2], center=true);
                 }
                 hull() {
-                    translate([side * (width/2 + 5.6), -latch_offset, height/2 - 4.7])
-                        cube([1.8, latch_w, 1.0], center=true);
+                    translate([side * (width/2 + 5.6), -latch_offset, height/2 - 4.425])
+                        cube([1.8, latch_w, 0.45], center=true);
                     translate([side * (width/2 + 4.7), -latch_offset + latch_w/2 + 2.0, height/2 - 3.1])
                         cube([0.2, 0.2, 2.2], center=true);
                 }
-                // Crisp Parking Detent on the flat face of the Bottom Ear (12mm above pivot, +1.1mm extra reach to engage 16.4mm latch cleanly)
-                translate([side * (width/2 + hole_offset_x + 1.2), -latch_offset + latch_w/2 - 0.7, -height/2 + 20])
-                    rotate([45, 0, 0])
-                    cube([2.4, 2.2, 2.2], center=true);
+                // Smooth low-profile Parking Detent Dome on Bottom Ear (R = 12.41mm from M3 pivot, matches latch dimple at ~174° stowed)
+                translate([side * (width/2 + hole_offset_x - 2.0), -latch_offset + latch_w/2, -height/2 + 20.25])
+                    scale([1.4, park_detent_depth, 1.4])
+                    sphere(r = 1.0, $fn = 32);
             }
     for (x = [-width/2 + 15, width/2 - 15]) {
         for (y = [-depth/2 + 15, depth/2 - 15]) {
-            translate([x, y, -height/2 - (dimple_depth - 0.2)])
-                cylinder(h=dimple_depth - 0.2 + 0.05, r1=dimple_r_inner - 0.2, r2=dimple_r_outer - 0.2);
+            translate([x, y, -height/2 - (dimple_depth - 0.1)])
+                cylinder(h=dimple_depth - 0.1 + 0.05, r1=dimple_r_inner - 0.12, r2=dimple_r_outer - 0.12);
         }
     }
     intersection() {
@@ -889,17 +891,17 @@ module bench_shell() {
                 for (side = [-1, 1]) {
                   rail_x = bay_center_x + side * (bay_w/2);
                   // Front setback 6.5mm behind shell face (clears 2.4mm faceplate + 2.0mm ungrooved drawer front + 1.6mm travel + 0.5mm margin)
-                  // Rear end seats directly on inner back wall (+depth/2 - 1.2) for zero-overhang back-wall printing
-                  translate([rail_x, 2.65, 0])
+                  // Rear end seats directly on inner 2.5mm back wall (+depth/2 - 2.5) for zero-overhang back-wall printing
+                  translate([rail_x, 2.0, 0])
                       rotate([0, 45, 0])
-                      cube([2.6, depth - 7.7, 2.6], center=true);
+                      cube([2.6, depth - 9.0, 2.6], center=true);
               }
 
-              // 1.05mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
+              // 1.25mm ramped front ceiling stop lip (45-deg self-supporting ramp on +Y side for back-wall printing)
               hull() {
-                  translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.45])
-                      cube([max(12, bay_w - 14), 2.4, 1.20], center=true);
-                  translate([bay_center_x, -depth/2 + 10.25, height/2 - wall + 0.05])
+                  translate([bay_center_x, -depth/2 + 8, height/2 - wall - 0.55])
+                      cube([max(12, bay_w - 14), 2.4, 1.40], center=true);
+                  translate([bay_center_x, -depth/2 + 10.45, height/2 - wall + 0.05])
                       cube([max(12, bay_w - 14), 0.2, 0.2], center=true);
               }
           }
@@ -953,7 +955,7 @@ module drawer(div_rows = 3, div_cols = 1) {
 
         translate([0, -1.2, -face_h/2]) {
             lbl_h = 15.0;
-            lbl_d = 4.6;
+            lbl_d = 3.6;
             lbl_z = face_h - lbl_h;
             difference() {
                 hull() {
@@ -963,9 +965,9 @@ module drawer(div_rows = 3, div_cols = 1) {
                         cube([track_w, 0.8, 0.8], center=true);
                 }
                 translate([0, -lbl_d/2 - 0.1, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 4.0, 2.4, lbl_h], center=true);
+                    cube([track_w - 4.0, 1.6, lbl_h], center=true);
                 translate([0, -lbl_d, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 8.0, 3.0, lbl_h], center=true);
+                    cube([track_w - 8.0, 2.4, lbl_h], center=true);
             }
 
             // B. Slim Ergonomic Finger Pull (8.5mm deep, 45-deg chamfered lip)
@@ -990,12 +992,12 @@ module drawer(div_rows = 3, div_cols = 1) {
         }
     }
 
-    // 4. Mated Rear-Top Pull-Out Catch Tab (0.45mm vertical-front stop + 20-deg rear insertion ramp, engages 1.05mm shell ceiling lip)
+    // 4. Mated Rear-Top Pull-Out Catch Tab (0.55mm vertical-front stop + 20-deg rear insertion ramp, engages 1.25mm shell ceiling lip)
     catch_w = min(18, max(10, drawer_w - 20));
     hull() {
         translate([0, drawer_d/2 - 1.2, drawer_h - 0.1])
             cube([catch_w, 2.4, 0.2], center=true);
-        translate([0, drawer_d/2 - 1.8, drawer_h + 0.40])
+        translate([0, drawer_d/2 - 1.8, drawer_h + 0.50])
             cube([catch_w, 1.2, 0.1], center=true);
     }
 }
@@ -1085,8 +1087,8 @@ module bench_lid() {
     }
     for (x = [-width/2 + 15, width/2 - 15]) {
         for (y = [-depth/2 + 15, depth/2 - 15]) {
-            translate([x, y, -lid_h/2 - (dimple_depth - 0.2)])
-                cylinder(h=dimple_depth - 0.2 + 0.05, r1=dimple_r_inner - 0.2, r2=dimple_r_outer - 0.2);
+            translate([x, y, -lid_h/2 - (dimple_depth - 0.1)])
+                cylinder(h=dimple_depth - 0.1 + 0.05, r1=dimple_r_inner - 0.12, r2=dimple_r_outer - 0.12);
         }
     }
 }
@@ -1119,8 +1121,8 @@ module carry_handle() {
 }
 
 // --- 4. CAM-LATCH MODULE ---
-module bench_latch(lw = 16.4, p2h = 13.6, tooth_bite = 0.18, spine_r = 1.5, tab_reach = 10.5) {
-    tooth_y = -13.2 + tooth_bite;
+module bench_latch(lw = 16.4, p2h = 13.6, tooth_bite = 0.20, spine_r = 1.5, tab_reach = 10.5) {
+    tooth_y = -12.65 + tooth_bite;
     difference() {
         union() {
             linear_extrude(height = lw, center = true) {
@@ -1128,10 +1130,10 @@ module bench_latch(lw = 16.4, p2h = 13.6, tooth_bite = 0.18, spine_r = 1.5, tab_
                     // Upper pivot boss & flexible 3.0mm outer spine (clears +1.7mm catch hook tip)
                     hull() { circle(r = 3.4); translate([3.5, -6.0]) circle(r = spine_r); }
                     hull() { translate([3.5, -6.0]) circle(r = spine_r); translate([3.6, -p2h - 1.0]) circle(r = 1.6); }
-                    // Mated upward-pointing locking tooth (0.18mm snap-over + ~26-deg release cam ramp)
+                    // Mated upward-pointing locking tooth (0.20mm snap-over past 0.45mm barb + ~26-deg release cam ramp)
                     polygon(points = [
-                        [2.2, -13.65], [0.8, -13.65], [-0.5, tooth_y],
-                        [-2.4, tooth_y], [-2.4, -14.3], [1.8, -16.0], [4.8, -14.6]
+                        [2.2, -13.10], [0.8, -13.10], [-0.5, tooth_y],
+                        [-2.4, tooth_y], [-2.4, -14.0], [1.8, -15.8], [4.8, -14.4]
                     ]);
                     // Extended ergonomic thumb-pull shelf (16.4mm vertical reach -> clears 35mm Trace)
                     hull() { translate([3.6, -p2h - 1.0]) circle(r = 1.6); translate([tab_reach, -p2h - 1.1]) circle(r = 1.6); }
@@ -1142,17 +1144,14 @@ module bench_latch(lw = 16.4, p2h = 13.6, tooth_bite = 0.18, spine_r = 1.5, tab_
                 cylinder(h = 1.9, r1 = 2.6, r2 = 2.0, $fn = 32);
         }
         cylinder(h = lw + 10, r = 1.9, center = true);
-        translate([0.9, -11.3, 0]) cube([2.4, 4.4, lw + 2], center = true);
+        translate([0.9, -10.85, 0]) cube([2.4, 4.0, lw + 2], center = true);
         for (gy = [-6.0, -9.0, -12.0]) {
             translate([3.5 + spine_r + 0.35, gy, 0]) cylinder(h = lw + 2, r = 0.55, center = true);
         }
-        // Parking detent V-notch + 45-deg outer lead-in chamfer on Bottom-Ear face (Z = -lw/2, 100% support-free)
+        // Mated shallow parking detent dimple on Bottom-Ear face (R = 12.45mm from pivot, matches shell 0.45mm dome cleanly)
         translate([3.3, -12.0, -lw / 2])
-            rotate([45, 0, 0])
-            cube([2.2, 2.6, 2.6], center = true);
-        translate([5.3, -12.0, -lw / 2])
-            rotate([0, -45, 0])
-            cube([2.4, 3.4, 2.4], center = true);
+            scale([1.6, 1.6, park_detent_depth + 0.25])
+            sphere(r = 1.0, $fn = 32);
     }
 }
 
@@ -1206,11 +1205,11 @@ if (layout_mode == "print_plate") {
         for (i = [0 : len(labels_list) - 1]) {
             translate([-width/2 - 120, i * 20, 0]) {
                 color(shell_color)
-                    translate([0, 0, 1.0])
-                    cube([plate_w, 13.0, 2.0], center=true);
+                    translate([0, 0, 0.6])
+                    cube([plate_w, 13.0, 1.2], center=true);
                 color(drawer_color)
-                    translate([0, 0, 2.0])
-                    linear_extrude(height = 0.8)
+                    translate([0, 0, 1.2])
+                    linear_extrude(height = 0.6)
                     text(labels_list[i], size = 6.5, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
             }
         }
