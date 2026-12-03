@@ -1127,6 +1127,9 @@ export default function App() {
       if (sizePreset !== 'AddOn' && sizePreset !== 'LidOnly') {
         const bKey = BENCH_PRESETS[sizePreset] ? sizePreset : 'Trail';
         applyBenchPreset(bKey);
+      } else {
+        setWidth(200);
+        setDepth(150);
       }
       const cKey = CARGO_PRESETS[cargoPreset] ? cargoPreset : 'Trail';
       applyCargoPreset(cKey);
@@ -1290,7 +1293,8 @@ export default function App() {
       const handleGrams = benchLidStyle === 3 ? 18.97 : 0;
       const handleHours = benchLidStyle === 3 ? 0.98 : 0;
 
-      const totalLatches = (tiers + (benchLidStyle > 0 ? 1 : 0)) * 2;
+      const latchesPerSide = boxD >= 180 ? 2 : 1;
+      const totalLatches = (tiers + (benchLidStyle > 0 ? 1 : 0)) * 2 * latchesPerSide;
       const latchGrams = totalLatches * 3.80;
       const latchHours = totalLatches * 0.22;
 
@@ -1308,7 +1312,7 @@ export default function App() {
       const depreciationCost = totalHours * 0.35;       // $0.35/hr machine depreciation
       const electricityCost = totalHours * 0.014;       // 200W * $0.07/kWh
       const laborCost = totalHours * 0.50;              // $0.50/hr time & labor
-      const packagingCost = 2.50;                       // 12x9x6 box + bubble wrap + label
+      const packagingCost = !isEtsyMode && (boxW > 210 || boxD > 195) ? 3.50 : 2.50; // Larger carton for oversized Direct footprints
 
       const totalCost =
         filamentCost +
@@ -1319,14 +1323,14 @@ export default function App() {
         laborCost +
         packagingCost;
 
-      // 3. Extra custom divider walls (Direct mode)
+      // 3. Extra custom divider walls (Direct mode — scaled by footprint & height)
       let dividersCost = 0;
       for (let t = 0; t < tiers; t++) {
         const tBays = getBaysForTier(t);
         for (let b = 0; b < tBays; b++) {
           const div = getDividerForDrawer(t, b);
           const extraWalls = Math.max(0, (div.h - 3) + (div.v - 1));
-          dividersCost += extraWalls * 0.35;
+          dividersCost += extraWalls * 0.35 * footprintScale * heightScale;
         }
       }
 
@@ -3655,18 +3659,20 @@ Date: ${new Date().toISOString()}
           tierGroup.add(vWall);
         }
 
-        const latchZ = 0; // Centered on side walls (aligned with carry handle)
+        const latchZOffsets = depth >= 180 ? [-depth * 0.25, depth * 0.25] : [0];
         [-1, 1].forEach((side) => {
-          [-14, 14].forEach((zOff) => {
-            const rib = new THREE.Mesh(new THREE.BoxGeometry(8.5, height, 7), casingMat);
-            rib.position.set(side * (width / 2 + 4.25), height / 2, latchZ + zOff);
-            tierGroup.add(rib);
+          latchZOffsets.forEach((latchZ) => {
+            [-14, 14].forEach((zOff) => {
+              const rib = new THREE.Mesh(new THREE.BoxGeometry(8.5, height, 7), casingMat);
+              rib.position.set(side * (width / 2 + 4.25), height / 2, latchZ + zOff);
+              tierGroup.add(rib);
+            });
+            if (t > 0) {
+              const latchMesh = new THREE.Mesh(new THREE.BoxGeometry(4.5, 22, 21.4), latchMat);
+              latchMesh.position.set(side * (width / 2 + 5.5), 2, latchZ);
+              tierGroup.add(latchMesh);
+            }
           });
-          if (t > 0) {
-            const latchMesh = new THREE.Mesh(new THREE.BoxGeometry(4.5, 22, 21.4), latchMat);
-            latchMesh.position.set(side * (width / 2 + 5.5), 2, latchZ);
-            tierGroup.add(latchMesh);
-          }
         });
 
         const dW = bayW - 0.8;
@@ -3827,16 +3833,18 @@ Date: ${new Date().toISOString()}
           lidGroup.add(gripBar);
         }
 
-        const latchZ = 0; // Centered on side walls (aligned with carry handle)
+        const latchZOffsets = depth >= 180 ? [-depth * 0.25, depth * 0.25] : [0];
         [-1, 1].forEach((side) => {
-          [-14, 14].forEach((zOff) => {
-            const rib = new THREE.Mesh(new THREE.BoxGeometry(8.5, lidH, 7), casingMat);
-            rib.position.set(side * (width / 2 + 4.25), lidH / 2, latchZ + zOff);
-            lidGroup.add(rib);
+          latchZOffsets.forEach((latchZ) => {
+            [-14, 14].forEach((zOff) => {
+              const rib = new THREE.Mesh(new THREE.BoxGeometry(8.5, lidH, 7), casingMat);
+              rib.position.set(side * (width / 2 + 4.25), lidH / 2, latchZ + zOff);
+              lidGroup.add(rib);
+            });
+            const lidLatch = new THREE.Mesh(new THREE.BoxGeometry(4.5, 22, 21.4), latchMat);
+            lidLatch.position.set(side * (width / 2 + 5.5), 2, latchZ);
+            lidGroup.add(lidLatch);
           });
-          const lidLatch = new THREE.Mesh(new THREE.BoxGeometry(4.5, 22, 21.4), latchMat);
-          lidLatch.position.set(side * (width / 2 + 5.5), 2, latchZ);
-          lidGroup.add(lidLatch);
         });
 
         group.add(lidGroup);
@@ -5910,6 +5918,125 @@ Date: ${new Date().toISOString()}
                             </button>
                           ))}
                         </div>
+                      </div>
+                    )}
+
+                    {/* DIRECT-ONLY FOOTPRINT & CUSTOM SIZE (WIDTH & DEPTH) */}
+                    {!isEtsyMode && (
+                      <div className="p-2.5 rounded-lg bg-[#090d16]/90 border border-[#1e293b] space-y-2.5">
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                          <span className="text-[#38bdf8]">
+                            {lang === 'fr' ? 'Empreinte sur mesure (Direct)' : 'Footprint & Size (Direct)'}
+                          </span>
+                          <span className="font-mono text-[11px] text-[#fecdd3]">
+                            {width} × {depth} mm
+                          </span>
+                        </div>
+
+                        {/* Quick Footprint Presets */}
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWidth(200);
+                              setDepth(150);
+                            }}
+                            className={`py-1.5 px-2 rounded border text-[10px] font-bold transition-all ${width === 200 && depth === 150
+                              ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                              : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                              }`}
+                          >
+                            {lang === 'fr' ? 'Standard (200×150)' : 'Standard (200×150)'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (benchLidStyle !== 0 && tiers > 0) setSizePreset('Custom');
+                              setWidth(200);
+                              setDepth(202);
+                            }}
+                            className={`py-1.5 px-2 rounded border text-[10px] font-bold transition-all ${width === 200 && depth === 202
+                              ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
+                              : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                              }`}
+                          >
+                            {lang === 'fr' ? 'Profond 190mm+ (200×202)' : 'Deep 190mm+ (200×202)'}
+                          </button>
+                        </div>
+
+                        {/* Width Slider (160 - 230mm, P1S safe) */}
+                        <div>
+                          <div className="flex justify-between text-[11px] mb-0.5">
+                            <span className="text-[#94a3b8]">{lang === 'fr' ? 'Largeur du boîtier' : 'Shell Width'}</span>
+                            <span className="font-mono font-bold text-white">{width} mm</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="160"
+                            max="230"
+                            step="2"
+                            value={width}
+                            onChange={(e) => {
+                              if (benchLidStyle !== 0 && tiers > 0) setSizePreset('Custom');
+                              setWidth(parseInt(e.target.value, 10));
+                            }}
+                            className="w-full box-studio-slider"
+                          />
+                        </div>
+
+                        {/* Depth Slider (120 - 215mm, P1S safe) */}
+                        <div>
+                          <div className="flex justify-between text-[11px] mb-0.5">
+                            <span className="text-[#94a3b8]">{lang === 'fr' ? 'Profondeur du boîtier' : 'Shell Depth'}</span>
+                            <span className="font-mono font-bold text-white">{depth} mm</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="120"
+                            max="215"
+                            step="1"
+                            value={depth}
+                            onChange={(e) => {
+                              if (benchLidStyle !== 0 && tiers > 0) setSizePreset('Custom');
+                              setDepth(parseInt(e.target.value, 10));
+                            }}
+                            className="w-full box-studio-slider"
+                          />
+                        </div>
+
+                        {/* Dual Side Latches indicator for deep builds (>= 180mm) */}
+                        {depth >= 180 && (
+                          <div className="flex items-center justify-between text-[10px] px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                            <span className="font-semibold">
+                              {lang === 'fr' ? '✓ Doubles loquets latéraux auto' : '✓ Auto Dual Side Latches'}
+                            </span>
+                            <span className="font-mono text-[9px] text-emerald-200">
+                              {lang === 'fr' ? '4 / étage' : '4 / tier'}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Live Usable Drawer Interior Readout */}
+                        {tiers > 0 && (() => {
+                          const innerD = (depth - 11.3).toFixed(1);
+                          const uniqueBays = [...new Set(Array.from({ length: tiers }, (_, tIdx) => getBaysForTier(tIdx)))].sort((a, b) => a - b);
+                          const widthSummary = uniqueBays
+                            .map((b) => {
+                              const innerW = ((width - 2.4 * (b + 1)) / b - 8.0).toFixed(1);
+                              return uniqueBays.length > 1 ? `${b}B:${innerW}` : `${innerW}`;
+                            })
+                            .join(' / ');
+                          return (
+                            <div className="flex items-center justify-between text-[10px] pt-1 border-t border-[#1e293b]/80">
+                              <span className="text-[#64748b]">
+                                {lang === 'fr' ? 'Intérieur tiroir (L×P):' : 'Drawer Interior (W×L):'}
+                              </span>
+                              <span className="font-mono font-semibold text-[#38bdf8]">
+                                {widthSummary} × {innerD} mm
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 
