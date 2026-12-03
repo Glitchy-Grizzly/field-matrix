@@ -68,7 +68,7 @@ module bench_shell() {
         }
         
         // 3. Hollow Out Each Individual Drawer Bay (2.5mm thick back wall for flush 8x2mm magnets)
-        for (i = [0 : num_drawers - 1]) {
+        for (i = [0 : n_bays - 1]) {
             bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
             translate([bay_center_x, -2.5, 0])
                 cube([bay_w, depth, height - (wall*2)], center=true);
@@ -155,7 +155,7 @@ module bench_shell() {
     intersection() {
         cube([width, depth, height], center=true);
         union() {
-            for (i = [0 : num_drawers - 1]) {
+            for (i = [0 : n_bays - 1]) {
                 bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
                 for (side = [-1, 1]) {
                     rail_x = bay_center_x + side * (bay_w/2);
@@ -292,9 +292,9 @@ module drawer() {
                     translate([0, -0.4, lbl_z - 2.5])
                         cube([track_w, 0.8, 0.8], center=true);
                 }
-                // Inner Slide-In Label Slot (1.6mm deep for 1.2mm plate, open top)
+                // Inner Slide-In Label Slot (1.38mm snug friction-fit depth for 1.2mm plate, open top)
                 translate([0, -lbl_d/2 - 0.1, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 4.0, 1.6, lbl_h], center=true);
+                    cube([track_w - 4.0, 1.38, lbl_h], center=true);
                 // Front Viewing Window
                 translate([0, -lbl_d, lbl_z + lbl_h/2 + 1.4])
                     cube([track_w - 8.0, 2.4, lbl_h], center=true);
@@ -481,8 +481,9 @@ module bench_lid() {
 
 module carry_handle() {
     // 11.6mm thick (+/-5.8mm around screw axis at Z = lid_h/2 + 6.0) so handle lays dead-flat at +/-90 deg on either side!
-    // Pillar cutout clears R = 10.3mm pillar corner with >1.2mm margin across full -90..+90 deg swing; M3 outer cheeks countersunk.
+    // Sweeping rounded inner arch (no 90-deg corner dig), wider 20mm-spaced finger scallops, and 2.0mm 45-deg comfort bevels on BOTH faces (zero supports!).
     h_thick = 11.6;
+    chamf = 2.0;
     difference() {
         union() {
             hull() {
@@ -495,13 +496,24 @@ module carry_handle() {
             }
         }
         
-        // Center Finger Opening (30mm tall x 71mm wide clear of lid pillars)
+        // Sweeping Rounded Center Finger Opening (clears lid pillars with smooth R=9mm arch -> eliminates sharp 90-deg inner corner)
         hull() {
             for (side = [-1, 1]) {
-                translate([side * 34.5, 19, 0])
-                    cylinder(h = h_thick + 6, r = 4, center=true, $fn=32);
-                translate([side * 34.5, -10, 0])
-                    cylinder(h = h_thick + 6, r = 4, center=true, $fn=32);
+                translate([side * 34.5, 14.5, 0])
+                    cylinder(h = h_thick + 6, r = 9.0, center=true, $fn=48);
+                translate([side * 42.5, -10, 0])
+                    cylinder(h = h_thick + 6, r = 9.0, center=true, $fn=48);
+            }
+        }
+        // 45-deg Top & Bottom Comfort Bevels along the Sweeping Inner Arch (support-free!)
+        for (z_dir = [-1, 1]) {
+            hull() {
+                for (side = [-1, 1]) {
+                    translate([side * 34.5, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true, $fn=48);
+                    translate([side * 42.5, -10, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true, $fn=48);
+                }
             }
         }
         
@@ -524,10 +536,14 @@ module carry_handle() {
                 cylinder(h = 1.6, r1 = 1.65, r2 = 3.2, center=true, $fn=32);
         }
         
-        // Ergonomic Finger Grooves along underside of grip bar
-        for (fg = [-27, -9, 9, 27]) {
-            translate([fg, 15.5, 0])
-                cylinder(h = h_thick + 6, r = 9.0, center=true, $fn=64);
+        // Wider Ergonomic Finger Scallops (20mm spacing, R=10.5mm) + 2.0mm 45-deg Comfort Bevels on BOTH Faces!
+        for (fg = [-30, -10, 10, 30]) {
+            translate([fg, 14.5, 0])
+                cylinder(h = h_thick + 6, r = 10.5, center=true, $fn=64);
+            for (z_dir = [-1, 1]) {
+                translate([fg, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                    cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 10.5 : 10.5 + chamf, r2 = z_dir > 0 ? 10.5 + chamf : 10.5, center=true, $fn=64);
+            }
         }
     }
 }
@@ -655,16 +671,29 @@ export function generateBenchLabelSCAD({
     drawerColorHex = "#F6C129",
 } = {}) {
     const wall = 2.4;
-    const bayW = (width - wall * (numDrawers + 1)) / numDrawers;
-    const faceW = bayW - 0.4;
-    const trackW = Math.min(80, faceW - 12);
-    const plateW = Number((trackW - 4.6).toFixed(1));
+    const calcPlateW = (nBays) => {
+        const b = Math.max(1, Number(nBays) || numDrawers);
+        const bayW = (width - wall * (b + 1)) / b;
+        const faceW = bayW - 0.4;
+        const trackW = Math.min(80, faceW - 12);
+        return Number((trackW - 4.25).toFixed(2)); // Snug 0.25mm width clearance inside track_w - 4.0 slot
+    };
+    const defaultPlateW = calcPlateW(numDrawers);
 
-    const validLabels = (labelsList || [])
-        .map((s) => String(s || "").trim())
+    const parsedLabels = (labelsList || [])
+        .map((item) => {
+            if (item && typeof item === "object") {
+                const txt = String(item.text || "").trim();
+                return txt ? { text: txt, plateW: calcPlateW(item.bays) } : null;
+            }
+            const txt = String(item || "").trim();
+            return txt ? { text: txt, plateW: defaultPlateW } : null;
+        })
         .filter(Boolean);
-    const finalLabels = validLabels.length > 0 ? validLabels : ["SAMPLE LABEL"];
-    const scadArrayStr = `[${finalLabels.map((l) => `"${l.replace(/"/g, '\\"')}"`).join(", ")}]`;
+    const finalLabels = parsedLabels.length > 0 ? parsedLabels : [{ text: "SAMPLE LABEL", plateW: defaultPlateW }];
+    const maxPlateW = Math.max(...finalLabels.map((l) => l.plateW));
+    const scadArrayStr = `[${finalLabels.map((l) => `"${l.text.replace(/"/g, '\\"')}"`).join(", ")}]`;
+    const scadWidthsStr = `[${finalLabels.map((l) => l.plateW).join(", ")}]`;
 
     return `// ==========================================
 // THE BENCH MATRIX V2 - SLIDE-IN EMBOSSED LABELS (${finalLabels.length} PLATES)
@@ -672,22 +701,25 @@ export function generateBenchLabelSCAD({
 // Text Color (Drawer): ${drawerColorHex}
 // ==========================================
 
-plate_w = ${plateW};
+plate_w = ${defaultPlateW};
+max_plate_w = ${maxPlateW};
 plate_h = 13.0;
 plate_t = 1.2; // Slim backer plate thickness (Shell color, matches 1.6mm drawer U-slot)
 text_h  = 0.6; // Embossed text height (Drawer color)
 
 labels = ${scadArrayStr};
+label_widths = ${scadWidthsStr};
 
 for (i = [0 : len(labels) - 1]) {
     col = i % 2;
     row = floor(i / 2);
+    lw = label_widths[i];
     
-    translate([col * (plate_w + 8), -row * (plate_h + 6), 0]) {
+    translate([col * (max_plate_w + 8), -row * (plate_h + 6), 0]) {
         // 1. Flat Removable Backer Plate (Shell Color)
         color("${shellColorHex}")
         translate([0, 0, plate_t/2])
-            cube([plate_w, plate_h, plate_t], center=true);
+            cube([lw, plate_h, plate_t], center=true);
             
         // 2. Embossed Text (Drawer Color)
         color("${drawerColorHex}")
@@ -702,6 +734,7 @@ for (i = [0 : len(labels) - 1]) {
  * 6. GENERATE FULL MULTI-COLOR PRODUCTION ASSEMBLY (.scad)
  * Lays out all configured shells, custom-divided drawers, lid, handle,
  * cam-latches, and embossed labels with user-selected hex colors preserved.
+ * Supports per-tier bay counts via tierBays (e.g. [3, 1] for 3 bays bottom, 1 bay top).
  */
 export function generateBenchFullAssemblySCAD({
     width = 200,
@@ -709,6 +742,7 @@ export function generateBenchFullAssemblySCAD({
     height = 50,
     tiers = 2,
     numDrawers = 2,
+    tierBays = [],
     lidStyle = 2,
     drawerConfigs = [], // Array of { rows, cols } for every drawer across all tiers
     labelsList = [],
@@ -716,8 +750,29 @@ export function generateBenchFullAssemblySCAD({
     drawerColorHex = "#9E8569",
     latchColorHex = "#F36B21",
 } = {}) {
-    const totalDrawers = tiers * numDrawers;
+    const wall = 2.4;
+    const resolvedTierBays = Array.from({ length: Math.max(0, tiers) }, (_, t) => {
+        const v = Array.isArray(tierBays) && tierBays[t] ? Number(tierBays[t]) : numDrawers;
+        return Math.max(1, Math.min(3, v || numDrawers));
+    });
+    const drawerStarts = [];
+    let accDrawers = 0;
+    for (let t = 0; t < resolvedTierBays.length; t++) {
+        drawerStarts.push(accDrawers);
+        accDrawers += resolvedTierBays[t];
+    }
+    const totalDrawers = accDrawers;
     const totalLatches = (tiers + (lidStyle > 0 ? 1 : 0)) * 2;
+    const scadTierBaysArray = `[${resolvedTierBays.join(", ")}]`;
+    const scadDrawerStartsArray = `[${drawerStarts.join(", ")}]`;
+
+    const calcPlateW = (nBays) => {
+        const b = Math.max(1, Number(nBays) || numDrawers);
+        const bayW = (width - wall * (b + 1)) / b;
+        const faceW = bayW - 0.4;
+        const trackW = Math.min(80, faceW - 12);
+        return Number((trackW - 4.25).toFixed(2));
+    };
 
     // Format per-drawer [rows, cols] array for OpenSCAD
     const paddedConfigs = [];
@@ -727,13 +782,24 @@ export function generateBenchFullAssemblySCAD({
     }
     const scadDrawerGridArray = `[${paddedConfigs.join(", ")}]`;
 
-    // Format non-empty labels for OpenSCAD
-    const validLabels = (labelsList || [])
-        .map((s) => String(s || "").trim())
+    // Format non-empty labels (supports strings or { text, bays } objects)
+    const parsedLabels = (labelsList || [])
+        .map((item) => {
+            if (item && typeof item === "object") {
+                const txt = String(item.text || "").trim();
+                return txt ? { text: txt, plateW: calcPlateW(item.bays) } : null;
+            }
+            const txt = String(item || "").trim();
+            return txt ? { text: txt, plateW: calcPlateW(numDrawers) } : null;
+        })
         .filter(Boolean);
     const scadLabelsArray =
-        validLabels.length > 0
-            ? `[${validLabels.map((l) => `"${l.replace(/"/g, '\\"')}"`).join(", ")}]`
+        parsedLabels.length > 0
+            ? `[${parsedLabels.map((l) => `"${l.text.replace(/"/g, '\\"')}"`).join(", ")}]`
+            : `[]`;
+    const scadLabelWidthsArray =
+        parsedLabels.length > 0
+            ? `[${parsedLabels.map((l) => l.plateW).join(", ")}]`
             : `[]`;
 
     return `// ============================================================================
@@ -750,6 +816,8 @@ depth = ${depth};
 height = ${height};
 tiers = ${tiers};
 num_drawers = ${numDrawers};
+tier_bays = ${scadTierBaysArray};       // Per-tier bay count (bottom Tier 1 -> top Tier N)
+drawer_starts = ${scadDrawerStartsArray}; // Cumulative drawer_grids offset per tier
 lid_style = ${lidStyle}; // 0 = No Lid, 1 = Worktop, 2 = Organizer, 3 = Carry Handle
 lid_h = 18;
 
@@ -759,6 +827,7 @@ latch_color  = "${latchColorHex}";
 
 drawer_grids = ${scadDrawerGridArray};
 labels_list  = ${scadLabelsArray};
+label_widths = ${scadLabelWidthsArray};
 
 /* [Hidden] */
 $fn = 48;
@@ -785,10 +854,11 @@ inner_wall = 1.68; // Exact 4x 0.42mm line width for solid gap-free Bambu walls
 track_w = min(80, face_w - 12);
 track_h = 16;
 track_depth = 5;
-plate_w = track_w - 4.6;
+plate_w = track_w - 4.25; // Snug 0.25mm width clearance inside track_w - 4.0 slot
 
 // --- 1. SHELL MODULE ---
-module bench_shell() {
+module bench_shell(n_bays = num_drawers) {
+    bay_w = (width - (wall * (n_bays + 1))) / n_bays;
     difference() {
         union() {
             cube([width, depth, height], center=true);
@@ -810,7 +880,7 @@ module bench_shell() {
                 }
             }
         }
-        for (i = [0 : num_drawers - 1]) {
+        for (i = [0 : n_bays - 1]) {
             bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
             translate([bay_center_x, -2.5, 0])
                 cube([bay_w, depth, height - (wall*2)], center=true);
@@ -850,7 +920,7 @@ module bench_shell() {
             }
 
             // 4c. Exterior Rear Magnet Pockets on Back Wall (+Y = depth/2, 8.2mm dia x 2.05mm deep -> flush 8x2mm magnet + 0.45mm skin)
-            for (i = [0 : num_drawers - 1]) {
+            for (i = [0 : n_bays - 1]) {
                 bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
                 translate([bay_center_x, depth/2 + 0.05, 0])
                     rotate([90, 0, 0])
@@ -886,7 +956,7 @@ module bench_shell() {
     intersection() {
         cube([width, depth, height], center=true);
         union() {
-            for (i = [0 : num_drawers - 1]) {
+            for (i = [0 : n_bays - 1]) {
                 bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
                 for (side = [-1, 1]) {
                   rail_x = bay_center_x + side * (bay_w/2);
@@ -910,7 +980,11 @@ module bench_shell() {
 }
 
 // --- 2. DRAWER MODULE ---
-module drawer(div_rows = 3, div_cols = 1) {
+module drawer(div_rows = 3, div_cols = 1, n_bays = num_drawers) {
+    bay_w = (width - (wall * (n_bays + 1))) / n_bays;
+    face_w = bay_w - 0.4;
+    drawer_w = bay_w - 0.8;
+    track_w = min(80, face_w - 12);
     difference() {
         translate([0, 0, drawer_h/2]) cube([drawer_w, drawer_d, drawer_h], center=true);
         translate([0, 0, drawer_h/2 + 2.4]) cube([drawer_w - (d_wall*2), drawer_d - 4.8, drawer_h], center=true);
@@ -965,7 +1039,7 @@ module drawer(div_rows = 3, div_cols = 1) {
                         cube([track_w, 0.8, 0.8], center=true);
                 }
                 translate([0, -lbl_d/2 - 0.1, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 4.0, 1.6, lbl_h], center=true);
+                    cube([track_w - 4.0, 1.38, lbl_h], center=true);
                 translate([0, -lbl_d, lbl_z + lbl_h/2 + 1.4])
                     cube([track_w - 8.0, 2.4, lbl_h], center=true);
             }
@@ -1095,6 +1169,7 @@ module bench_lid() {
 
 module carry_handle() {
     h_thick = 11.6;
+    chamf = 2.0;
     difference() {
         hull() {
             for (side = [-1, 1]) {
@@ -1104,8 +1179,18 @@ module carry_handle() {
         }
         hull() {
             for (side = [-1, 1]) {
-                translate([side * 34.5, 19, 0]) cylinder(h = h_thick + 6, r = 4, center=true);
-                translate([side * 34.5, -10, 0]) cylinder(h = h_thick + 6, r = 4, center=true);
+                translate([side * 34.5, 14.5, 0]) cylinder(h = h_thick + 6, r = 9.0, center=true);
+                translate([side * 42.5, -10, 0]) cylinder(h = h_thick + 6, r = 9.0, center=true);
+            }
+        }
+        for (z_dir = [-1, 1]) {
+            hull() {
+                for (side = [-1, 1]) {
+                    translate([side * 34.5, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true);
+                    translate([side * 42.5, -10, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true);
+                }
             }
         }
         for (side = [-1, 1]) {
@@ -1114,8 +1199,12 @@ module carry_handle() {
             translate([side * 58.5, 0, 0]) rotate([0, 90, 0]) cylinder(h = 4.6, r = 3.2, center=true);
             translate([side * 55.7, 0, 0]) rotate([0, side * 90, 0]) cylinder(h = 1.6, r1 = 1.65, r2 = 3.2, center=true);
         }
-        for (fg = [-27, -9, 9, 27]) {
-            translate([fg, 15.5, 0]) cylinder(h = h_thick + 6, r = 9.0, center=true);
+        for (fg = [-30, -10, 10, 30]) {
+            translate([fg, 14.5, 0]) cylinder(h = h_thick + 6, r = 10.5, center=true);
+            for (z_dir = [-1, 1]) {
+                translate([fg, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                    cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 10.5 : 10.5 + chamf, r2 = z_dir > 0 ? 10.5 + chamf : 10.5, center=true);
+            }
         }
     }
 }
@@ -1160,18 +1249,22 @@ if (layout_mode == "print_plate") {
     // Column 1: Stacked Tier Shells (Printed on Back Wall for Zero Supports)
     if (tiers > 0) {
         for (t = [0 : tiers - 1]) {
+            t_bays = tier_bays[t];
+            t_bay_w = (width - (wall * (t_bays + 1))) / t_bays;
+            t_drawer_w = t_bay_w - 0.8;
+
             translate([0, t * (height + 24), depth/2])
                 rotate([0, 0, 180])
                 rotate([-90, 0, 0])
-                color(shell_color) bench_shell();
+                color(shell_color) bench_shell(t_bays);
 
             // Column 2: Individual Drawers for Each Bay in This Tier
-            for (b = [0 : num_drawers - 1]) {
-                d_idx = t * num_drawers + b;
+            for (b = [0 : t_bays - 1]) {
+                d_idx = drawer_starts[t] + b;
                 d_rows = drawer_grids[d_idx][0];
                 d_cols = drawer_grids[d_idx][1];
-                translate([width/2 + 35 + b * (drawer_w + 18) + drawer_w/2, t * (drawer_d + 24), 0])
-                    color(drawer_color) drawer(d_rows, d_cols);
+                translate([width/2 + 35 + b * (t_drawer_w + 18) + t_drawer_w/2, t * (drawer_d + 24), 0])
+                    color(drawer_color) drawer(d_rows, d_cols, t_bays);
             }
         }
     }
@@ -1203,10 +1296,11 @@ if (layout_mode == "print_plate") {
     // Column 4: All Custom Slide-In Embossed Labels (2-Color: Shell Base + Drawer Text)
     if (len(labels_list) > 0) {
         for (i = [0 : len(labels_list) - 1]) {
+            lw = label_widths[i];
             translate([-width/2 - 120, i * 20, 0]) {
                 color(shell_color)
                     translate([0, 0, 0.6])
-                    cube([plate_w, 13.0, 1.2], center=true);
+                    cube([lw, 13.0, 1.2], center=true);
                 color(drawer_color)
                     translate([0, 0, 1.2])
                     linear_extrude(height = 0.6)
@@ -1218,13 +1312,15 @@ if (layout_mode == "print_plate") {
     // 3D Stacked Assembly Preview Mode inside OpenSCAD
     if (tiers > 0) {
         for (t = [0 : tiers - 1]) {
+            t_bays = tier_bays[t];
+            t_bay_w = (width - (wall * (t_bays + 1))) / t_bays;
             translate([0, 0, t * height + height/2]) {
-                color(shell_color) bench_shell();
-                for (b = [0 : num_drawers - 1]) {
-                    d_idx = t * num_drawers + b;
-                    bay_cx = -width/2 + wall + (bay_w/2) + b * (bay_w + wall);
+                color(shell_color) bench_shell(t_bays);
+                for (b = [0 : t_bays - 1]) {
+                    d_idx = drawer_starts[t] + b;
+                    bay_cx = -width/2 + wall + (t_bay_w/2) + b * (t_bay_w + wall);
                     translate([bay_cx, 0, -drawer_h/2])
-                        color(drawer_color) drawer(drawer_grids[d_idx][0], drawer_grids[d_idx][1]);
+                        color(drawer_color) drawer(drawer_grids[d_idx][0], drawer_grids[d_idx][1], t_bays);
                 }
             }
         }
