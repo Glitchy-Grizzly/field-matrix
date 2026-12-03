@@ -36,7 +36,7 @@ ear_t_bot = 6.5;      // Bottom ear thickness (holds 5.0mm self-tapping bite)
 ear_t_top = 10.5;     // Top ear thickness (4.0mm counterbore + 8.0mm seat)
 latch_boss_t = 8.5;   // Outward reach of hinge ears from box wall
 hole_offset_x = 4.8;  // M3 screw centerline (1.4mm open air behind latch pivot)
-latch_offset = 0;     // Centered on side walls (aligned directly under carry handle for balanced lift)
+latch_offsets = (depth >= 180) ? [-depth * 0.25, depth * 0.25] : [0]; // Auto dual side latches on deep builds (>= 180mm)
 
 bay_w = (width - (wall * (num_drawers + 1))) / num_drawers;
 
@@ -47,28 +47,28 @@ module bench_shell() {
             cube([width, depth, height], center=true);
             
             // 2. OPTION A: Support-Free External M3x30mm Hinge Ears
-            for (side = [-1, 1]) {
+            for (side = [-1, 1], lo = latch_offsets) {
                 // Bottom Ear (+Y side, flat face toward latch, 45-deg ramp on +Y underside)
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset + latch_w/2 + ear_t_bot/2, -height/2 + 12])
+                    translate([side * (width/2 + latch_boss_t/2), -lo + latch_w/2 + ear_t_bot/2, -height/2 + 12])
                         cube([latch_boss_t, ear_t_bot, 22], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset + latch_w/2 + ear_t_bot + latch_boss_t, -height/2 + 12])
+                    translate([side * (width/2 + 0.1), -lo + latch_w/2 + ear_t_bot + latch_boss_t, -height/2 + 12])
                         cube([0.2, 0.2, 22], center=true);
                 }
                 // Top Ear (-Y side, flat top face for screw head, 45-deg ramp on +Y underside)
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset - latch_w/2 - ear_t_top + 2.75, -height/2 + 8])
+                    translate([side * (width/2 + latch_boss_t/2), -lo - latch_w/2 - ear_t_top + 2.75, -height/2 + 8])
                         cube([latch_boss_t, 5.5, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2, -height/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2, -height/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2 - ear_t_top, -height/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2 - ear_t_top, -height/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
                 }
             }
         }
         
         // 3. Hollow Out Each Individual Drawer Bay (2.5mm thick back wall for flush 8x2mm magnets)
-        for (i = [0 : n_bays - 1]) {
+        for (i = [0 : num_drawers - 1]) {
             bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
             translate([bay_center_x, -2.5, 0])
                 cube([bay_w, depth, height - (wall*2)], center=true);
@@ -102,43 +102,43 @@ module bench_shell() {
         }
         
         // 5. Clean M3x30mm Clearance Bore, Counterbore & Self-Tapping Blind Socket
-        for (side = [-1, 1]) {
+        for (side = [-1, 1], lo = latch_offsets) {
             // 5a. Top Ear Clearance Bore (3.6mm dia so self-tapping threads slide freely)
-            translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top/2, -height/2 + 8])
+            translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top/2, -height/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = ear_t_top + 4, r = 1.8, center=true, $fn=32);
 
             // 5b. Top Ear Screw Head Counterbore (4.0mm deep, stops 8.0mm above latch gap)
-            translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top + 0.5, -height/2 + 8])
+            translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top + 0.5, -height/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = 5.0, r = 3.0, center=true, $fn=32);
 
             // 5c. Bottom Ear Blind Self-Tapping Socket (2.7mm pilot, 5.5mm deep)
-            translate([side * (width/2 + hole_offset_x), -latch_offset + latch_w/2 + 2.75, -height/2 + 8])
+            translate([side * (width/2 + hole_offset_x), -lo + latch_w/2 + 2.75, -height/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = 5.5, r = 1.35, center=true, $fn=32);
         }
     }
     
             // 6. Standalone Support-Free Top Catch Hook + Flat-Rib Parking Detent
-    for (side = [-1, 1]) {
+    for (side = [-1, 1], lo = latch_offsets) {
         // Catch Hook with 1.0mm Recessed Locking Notch (45-deg self-supporting ramp on +Y underside for back-wall printing)
         // Main flat-bottom catch bar (Z = height/2 - 2.0 .. height/2 - 4.2)
         hull() {
-            translate([side * (width/2 + 3.25), -latch_offset, height/2 - 3.1])
+            translate([side * (width/2 + 3.25), -lo, height/2 - 3.1])
                 cube([6.5, latch_w, 2.2], center=true);
-            translate([side * (width/2 + 0.1), -latch_offset + latch_w/2 + 6.5, height/2 - 3.1])
+            translate([side * (width/2 + 0.1), -lo + latch_w/2 + 6.5, height/2 - 3.1])
                 cube([0.2, 0.2, 2.2], center=true);
         }
         // Outer 0.45mm downward locking barb (X = +4.7..+6.5, Z = height/2 - 4.2 .. height/2 - 4.65) for tight zero-rattle tier lock
         hull() {
-            translate([side * (width/2 + 5.6), -latch_offset, height/2 - 4.425])
+            translate([side * (width/2 + 5.6), -lo, height/2 - 4.425])
                 cube([1.8, latch_w, 0.45], center=true);
-            translate([side * (width/2 + 4.7), -latch_offset + latch_w/2 + 2.0, height/2 - 3.1])
+            translate([side * (width/2 + 4.7), -lo + latch_w/2 + 2.0, height/2 - 3.1])
                 cube([0.2, 0.2, 2.2], center=true);
         }
         // Smooth low-profile Parking Detent Dome on Bottom Ear (R = 12.41mm from M3 pivot, matches latch dimple at ~174° stowed)
-        translate([side * (width/2 + hole_offset_x - 2.0), -latch_offset + latch_w/2, -height/2 + 20.25])
+        translate([side * (width/2 + hole_offset_x - 2.0), -lo + latch_w/2, -height/2 + 20.25])
             scale([1.4, park_detent_depth, 1.4])
             sphere(r = 1.0, $fn = 32);
     }
@@ -155,7 +155,7 @@ module bench_shell() {
     intersection() {
         cube([width, depth, height], center=true);
         union() {
-            for (i = [0 : n_bays - 1]) {
+            for (i = [0 : num_drawers - 1]) {
                 bay_center_x = -width/2 + wall + (bay_w/2) + i * (bay_w + wall);
                 for (side = [-1, 1]) {
                     rail_x = bay_center_x + side * (bay_w/2);
@@ -370,7 +370,7 @@ ear_t_top = 10.5;     // Top ear thickness (4.0mm counterbore + 8.0mm seat)
 latch_boss_t = 8.5;   // Outward reach of hinge ears from box wall
 latch_cut_d = 6.0;    // Depth of the cutout for the latch
 hole_offset_x = 4.8;  // M3 screw centerline (1.4mm open air behind latch pivot)
-latch_offset = 0;     // Centered on side walls (aligned directly under carry handle for balanced lift)
+latch_offsets = (depth >= 180) ? [-depth * 0.25, depth * 0.25] : [0]; // Auto dual side latches on deep builds (>= 180mm)
 
 module bench_lid() {
     difference() {
@@ -378,37 +378,37 @@ module bench_lid() {
             cube([width, depth, lid_h], center=true);
 
             // OPTION A: Support-Free External M3x30mm Hinge Ears
-            for (side = [-1, 1]) {
+            for (side = [-1, 1], lo = latch_offsets) {
                 // Bottom Ear (+Y side)
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset + latch_w/2 + ear_t_bot/2, 0])
+                    translate([side * (width/2 + latch_boss_t/2), -lo + latch_w/2 + ear_t_bot/2, 0])
                         cube([latch_boss_t, ear_t_bot, lid_h], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset + latch_w/2 + ear_t_bot + latch_boss_t, 0])
+                    translate([side * (width/2 + 0.1), -lo + latch_w/2 + ear_t_bot + latch_boss_t, 0])
                         cube([0.2, 0.2, lid_h], center=true);
                 }
                 // Top Ear (-Y side)
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset - latch_w/2 - ear_t_top + 2.75, -lid_h/2 + 8])
+                    translate([side * (width/2 + latch_boss_t/2), -lo - latch_w/2 - ear_t_top + 2.75, -lid_h/2 + 8])
                         cube([latch_boss_t, 5.5, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2, -lid_h/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2, -lid_h/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2 - ear_t_top, -lid_h/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2 - ear_t_top, -lid_h/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
                 }
             }
         }
 
         // Clean M3x30mm Clearance Bore, Counterbore & Self-Tapping Blind Socket
-        for (side = [-1, 1]) {
-            translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top/2, -lid_h/2 + 8])
+        for (side = [-1, 1], lo = latch_offsets) {
+            translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top/2, -lid_h/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = ear_t_top + 4, r = 1.8, center=true, $fn=32);
 
-            translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top + 0.5, -lid_h/2 + 8])
+            translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top + 0.5, -lid_h/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = 5.0, r = 3.0, center=true, $fn=32);
 
-            translate([side * (width/2 + hole_offset_x), -latch_offset + latch_w/2 + 2.75, -lid_h/2 + 8])
+            translate([side * (width/2 + hole_offset_x), -lo + latch_w/2 + 2.75, -lid_h/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = 5.5, r = 1.35, center=true, $fn=32);
         }
@@ -762,7 +762,8 @@ export function generateBenchFullAssemblySCAD({
         accDrawers += resolvedTierBays[t];
     }
     const totalDrawers = accDrawers;
-    const totalLatches = (tiers + (lidStyle > 0 ? 1 : 0)) * 2;
+    const latchesPerSide = depth >= 180 ? 2 : 1;
+    const totalLatches = (tiers + (lidStyle > 0 ? 1 : 0)) * 2 * latchesPerSide;
     const scadTierBaysArray = `[${resolvedTierBays.join(", ")}]`;
     const scadDrawerStartsArray = `[${drawerStarts.join(", ")}]`;
 
@@ -841,7 +842,7 @@ ear_t_bot = 6.5;      // Bottom ear thickness (holds 5.0mm self-tapping bite)
 ear_t_top = 10.5;     // Top ear thickness (4.0mm counterbore + 8.0mm seat)
 latch_boss_t = 8.5;   // Outward reach of hinge ears from box wall
 hole_offset_x = 4.8;  // M3 screw centerline (1.4mm open air behind latch pivot)
-latch_offset = 0;     // Centered on side walls (aligned directly under carry handle for balanced lift)
+latch_offsets = (depth >= 180) ? [-depth * 0.25, depth * 0.25] : [0]; // Auto dual side latches on deep builds (>= 180mm)
 park_detent_depth = 0.45; // Stowed latch detent dome protrusion (0.35=light, 0.45=crisp)
 
 bay_w = (width - (wall * (num_drawers + 1))) / num_drawers;
@@ -863,19 +864,19 @@ module bench_shell(n_bays = num_drawers) {
         union() {
             cube([width, depth, height], center=true);
             // 2. OPTION A: Support-Free External M3x30mm Hinge Ears
-            for (side = [-1, 1]) {
+            for (side = [-1, 1], lo = latch_offsets) {
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset + latch_w/2 + ear_t_bot/2, -height/2 + 12])
+                    translate([side * (width/2 + latch_boss_t/2), -lo + latch_w/2 + ear_t_bot/2, -height/2 + 12])
                         cube([latch_boss_t, ear_t_bot, 22], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset + latch_w/2 + ear_t_bot + latch_boss_t, -height/2 + 12])
+                    translate([side * (width/2 + 0.1), -lo + latch_w/2 + ear_t_bot + latch_boss_t, -height/2 + 12])
                         cube([0.2, 0.2, 22], center=true);
                 }
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset - latch_w/2 - ear_t_top + 2.75, -height/2 + 8])
+                    translate([side * (width/2 + latch_boss_t/2), -lo - latch_w/2 - ear_t_top + 2.75, -height/2 + 8])
                         cube([latch_boss_t, 5.5, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2, -height/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2, -height/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2 - ear_t_top, -height/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2 - ear_t_top, -height/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
                 }
             }
@@ -902,19 +903,19 @@ module bench_shell(n_bays = num_drawers) {
             }
         }
             // 5. Clean M3x30mm Clearance Bore, Counterbore & Self-Tapping Blind Socket
-            for (side = [-1, 1]) {
+            for (side = [-1, 1], lo = latch_offsets) {
                 // 5a. Top Ear Clearance Bore (3.6mm dia so self-tapping threads slide freely)
-                translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top/2, -height/2 + 8])
+                translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top/2, -height/2 + 8])
                     rotate([90, 0, 0])
                     cylinder(h = ear_t_top + 4, r = 1.8, center=true, $fn=32);
 
                 // 5b. Top Ear Screw Head Counterbore (4.0mm deep, stops 8.0mm above latch gap)
-                translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top + 0.5, -height/2 + 8])
+                translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top + 0.5, -height/2 + 8])
                     rotate([90, 0, 0])
                     cylinder(h = 5.0, r = 3.0, center=true, $fn=32);
 
                 // 5c. Bottom Ear Blind Self-Tapping Socket (2.7mm pilot, 5.5mm deep)
-                translate([side * (width/2 + hole_offset_x), -latch_offset + latch_w/2 + 2.75, -height/2 + 8])
+                translate([side * (width/2 + hole_offset_x), -lo + latch_w/2 + 2.75, -height/2 + 8])
                     rotate([90, 0, 0])
                     cylinder(h = 5.5, r = 1.35, center=true, $fn=32);
             }
@@ -928,22 +929,22 @@ module bench_shell(n_bays = num_drawers) {
             }
         }
             // 6. Standalone Support-Free Top Catch Hook + Flat-Rib Parking Detent
-            for (side = [-1, 1]) {
+            for (side = [-1, 1], lo = latch_offsets) {
                 // Catch Hook with 1.0mm Recessed Locking Notch (45-deg self-supporting ramp on +Y underside for back-wall printing)
                 hull() {
-                    translate([side * (width/2 + 3.25), -latch_offset, height/2 - 3.1])
+                    translate([side * (width/2 + 3.25), -lo, height/2 - 3.1])
                         cube([6.5, latch_w, 2.2], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset + latch_w/2 + 6.5, height/2 - 3.1])
+                    translate([side * (width/2 + 0.1), -lo + latch_w/2 + 6.5, height/2 - 3.1])
                         cube([0.2, 0.2, 2.2], center=true);
                 }
                 hull() {
-                    translate([side * (width/2 + 5.6), -latch_offset, height/2 - 4.425])
+                    translate([side * (width/2 + 5.6), -lo, height/2 - 4.425])
                         cube([1.8, latch_w, 0.45], center=true);
-                    translate([side * (width/2 + 4.7), -latch_offset + latch_w/2 + 2.0, height/2 - 3.1])
+                    translate([side * (width/2 + 4.7), -lo + latch_w/2 + 2.0, height/2 - 3.1])
                         cube([0.2, 0.2, 2.2], center=true);
                 }
                 // Smooth low-profile Parking Detent Dome on Bottom Ear (R = 12.41mm from M3 pivot, matches latch dimple at ~174° stowed)
-                translate([side * (width/2 + hole_offset_x - 2.0), -latch_offset + latch_w/2, -height/2 + 20.25])
+                translate([side * (width/2 + hole_offset_x - 2.0), -lo + latch_w/2, -height/2 + 20.25])
                     scale([1.4, park_detent_depth, 1.4])
                     sphere(r = 1.0, $fn = 32);
             }
@@ -1083,37 +1084,37 @@ module bench_lid() {
             cube([width, depth, lid_h], center=true);
 
             // OPTION A: Support-Free External M3x30mm Hinge Ears
-            for (side = [-1, 1]) {
+            for (side = [-1, 1], lo = latch_offsets) {
                 // Bottom Ear (+Y side)
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset + latch_w/2 + ear_t_bot/2, 0])
+                    translate([side * (width/2 + latch_boss_t/2), -lo + latch_w/2 + ear_t_bot/2, 0])
                         cube([latch_boss_t, ear_t_bot, lid_h], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset + latch_w/2 + ear_t_bot + latch_boss_t, 0])
+                    translate([side * (width/2 + 0.1), -lo + latch_w/2 + ear_t_bot + latch_boss_t, 0])
                         cube([0.2, 0.2, lid_h], center=true);
                 }
                 // Top Ear (-Y side)
                 hull() {
-                    translate([side * (width/2 + latch_boss_t/2), -latch_offset - latch_w/2 - ear_t_top + 2.75, -lid_h/2 + 8])
+                    translate([side * (width/2 + latch_boss_t/2), -lo - latch_w/2 - ear_t_top + 2.75, -lid_h/2 + 8])
                         cube([latch_boss_t, 5.5, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2, -lid_h/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2, -lid_h/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
-                    translate([side * (width/2 + 0.1), -latch_offset - latch_w/2 - ear_t_top, -lid_h/2 + 8])
+                    translate([side * (width/2 + 0.1), -lo - latch_w/2 - ear_t_top, -lid_h/2 + 8])
                         cube([0.2, 0.2, 14], center=true);
                 }
             }
         }
 
         // Clean M3x30mm Clearance Bore, Counterbore & Self-Tapping Blind Socket
-        for (side = [-1, 1]) {
-            translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top/2, -lid_h/2 + 8])
+        for (side = [-1, 1], lo = latch_offsets) {
+            translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top/2, -lid_h/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = ear_t_top + 4, r = 1.8, center=true, $fn=32);
 
-            translate([side * (width/2 + hole_offset_x), -latch_offset - latch_w/2 - ear_t_top + 0.5, -lid_h/2 + 8])
+            translate([side * (width/2 + hole_offset_x), -lo - latch_w/2 - ear_t_top + 0.5, -lid_h/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = 5.0, r = 3.0, center=true, $fn=32);
 
-            translate([side * (width/2 + hole_offset_x), -latch_offset + latch_w/2 + 2.75, -lid_h/2 + 8])
+            translate([side * (width/2 + hole_offset_x), -lo + latch_w/2 + 2.75, -lid_h/2 + 8])
                 rotate([90, 0, 0])
                 cylinder(h = 5.5, r = 1.35, center=true, $fn=32);
         }
@@ -1282,9 +1283,11 @@ if (layout_mode == "print_plate") {
         }
     }
 
-    // Column 3: All Required Cam-Latches Laid Flat on Their Side
+    // Column 3: All Required Cam-Latches Laid Flat on Their Side (2 columns when > 10 latches)
     for (l = [0 : ${totalLatches} - 1]) {
-        translate([-width/2 - 45, l * 32, 16.4 / 2])
+        l_col = floor(l / 10);
+        l_row = l % 10;
+        translate([-width/2 - 45 - l_col * 36, l_row * 32, 16.4 / 2])
             color(latch_color)
             if (l % 2 == 0) {
                 bench_latch();
@@ -1297,7 +1300,7 @@ if (layout_mode == "print_plate") {
     if (len(labels_list) > 0) {
         for (i = [0 : len(labels_list) - 1]) {
             lw = label_widths[i];
-            translate([-width/2 - 120, i * 20, 0]) {
+            translate([-width/2 - ${totalLatches > 10 ? 156 : 120}, i * 20, 0]) {
                 color(shell_color)
                     translate([0, 0, 0.6])
                     cube([lw, 13.0, 1.2], center=true);
