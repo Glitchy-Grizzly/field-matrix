@@ -951,11 +951,39 @@ export default function App() {
   // ==========================================
   const [sizePreset, setSizePreset] = useState('Trail');
   const [tiers, setTiers] = useState(BENCH_PRESETS.Trail.tiers); // Number of stacked shells (1-4)
-  const [drawersPerTier, setDrawersPerTier] = useState(BENCH_PRESETS.Trail.numDrawers); // 1, 2, or 3 bays wide per shell
+  const [drawersPerTier, setDrawersPerTier] = useState(BENCH_PRESETS.Trail.numDrawers); // Default bays per tier (1, 2, or 3)
+  const [tierBays, setTierBays] = useState({}); // Optional per-tier bay overrides, e.g. { 0: 3, 1: 1 }
+  const getBaysForTier = useCallback(
+    (tIdx) => tierBays[tIdx] ?? drawersPerTier,
+    [tierBays, drawersPerTier]
+  );
+  const totalBenchDrawers = useMemo(() => {
+    let sum = 0;
+    for (let i = 0; i < tiers; i++) sum += getBaysForTier(i);
+    return sum;
+  }, [tiers, getBaysForTier]);
+  const hasMixedTierBays = useMemo(() => {
+    if (tiers <= 1) return false;
+    const first = getBaysForTier(0);
+    for (let i = 1; i < tiers; i++) {
+      if (getBaysForTier(i) !== first) return true;
+    }
+    return false;
+  }, [tiers, getBaysForTier]);
+  const tierBaysSummary = useMemo(() => {
+    if (!hasMixedTierBays) return `${drawersPerTier}`;
+    return Array.from({ length: tiers }, (_, i) => `T${i + 1}:${getBaysForTier(i)}`).join('/');
+  }, [hasMixedTierBays, drawersPerTier, tiers, getBaysForTier]);
   const [benchLidStyle, setBenchLidStyle] = useState(BENCH_PRESETS.Trail.lidStyle); // 1=Worktop, 2=Organizer, 3=Carry Handle
   const [width, setWidth] = useState(BENCH_PRESETS.Trail.width); // 200mm
   const [depth, setDepth] = useState(BENCH_PRESETS.Trail.depth); // 150mm
   const [height, setHeight] = useState(BENCH_PRESETS.Trail.height); // 35, 50, 70, 100mm shell height
+  const getMaxLabelCharsForBays = useCallback((bays) => {
+    const bayW = (width - 2.4 * (bays + 1)) / bays;
+    const faceW = bayW - 0.4;
+    const plateW = Math.min(80, faceW - 12) - 4.25;
+    return Math.max(5, Math.min(18, Math.floor((plateW - 5) / 4.8)));
+  }, [width]);
 
   const [enableLabelSlot, setEnableLabelSlot] = useState(true);
   const [labelWidth, setLabelWidth] = useState(60);
@@ -1075,6 +1103,7 @@ export default function App() {
     setSizePreset(presetKey);
     setTiers(p.tiers);
     setDrawersPerTier(p.numDrawers);
+    setTierBays({});
     setWidth(p.width);
     setDepth(p.depth);
     setHeight(p.height);
@@ -1214,7 +1243,8 @@ export default function App() {
     const updated = {};
     const openAll = {};
     for (let t = 0; t < tiers; t++) {
-      for (let b = 0; b < drawersPerTier; b++) {
+      const tBays = getBaysForTier(t);
+      for (let b = 0; b < tBays; b++) {
         const key = `tier_${t}_box_${b}`;
         updated[key] = { h: hCount, v: vCount };
         openAll[key] = true;
@@ -1225,7 +1255,7 @@ export default function App() {
   };
 
   const calculatePrice = () => {
-    const totalDrawers = tiers * drawersPerTier;
+    const totalDrawers = totalBenchDrawers;
     const ammoLidSubtitle = showAmmoRoundCount ? `${ammoTotalRounds} RDS` : '';
 
     if (activeTab === 'bench') {
@@ -1235,13 +1265,22 @@ export default function App() {
       const boxD = typeof depth === 'number' ? depth : 150;
       const footprintScale = (boxW * boxD) / (200 * 150);
       const heightScale = 0.45 + 0.55 * (height / 35);
-      const shellBayFactor = 1.0 + 0.08 * (drawersPerTier - 2);
-      const drawerBayFactor = 1.0 + 0.12 * (drawersPerTier - 2);
 
-      // 1. Estimated Filament (g) & Print Time (hrs) — handles Lid-Only (tiers === 0),
-      //    Add-On Tiers (benchLidStyle === 0), and Full Stacks automatically
-      const shellGrams = tiers * 210.0 * footprintScale * heightScale * shellBayFactor;
-      const shellHours = tiers * 4.30 * footprintScale * heightScale * shellBayFactor;
+      // 1. Estimated Filament (g) & Print Time (hrs) — supports mixed bays per tier,
+      //    Lid-Only (tiers === 0), Add-On Tiers (benchLidStyle === 0), and Full Stacks
+      let shellGrams = 0;
+      let shellHours = 0;
+      let drawerGrams = 0;
+      let drawerHours = 0;
+      for (let t = 0; t < tiers; t++) {
+        const tBays = getBaysForTier(t);
+        const shellBayFactor = 1.0 + 0.08 * (tBays - 2);
+        const drawerBayFactor = 1.0 + 0.12 * (tBays - 2);
+        shellGrams += 210.0 * footprintScale * heightScale * shellBayFactor;
+        shellHours += 4.30 * footprintScale * heightScale * shellBayFactor;
+        drawerGrams += 170.0 * footprintScale * heightScale * drawerBayFactor;
+        drawerHours += (8.733333 / 2) * footprintScale * heightScale * drawerBayFactor;
+      }
 
       const lidGramsMap = { 0: 0, 1: 175.0, 2: 180.0, 3: 186.62 };
       const lidHoursMap = { 0: 0, 1: 3.45, 2: 3.60, 3: 3.75 };
@@ -1250,9 +1289,6 @@ export default function App() {
 
       const handleGrams = benchLidStyle === 3 ? 18.97 : 0;
       const handleHours = benchLidStyle === 3 ? 0.98 : 0;
-
-      const drawerGrams = tiers * 170.0 * footprintScale * heightScale * drawerBayFactor;
-      const drawerHours = tiers * (8.733333 / 2) * footprintScale * heightScale * drawerBayFactor;
 
       const totalLatches = (tiers + (benchLidStyle > 0 ? 1 : 0)) * 2;
       const latchGrams = totalLatches * 3.80;
@@ -1286,7 +1322,8 @@ export default function App() {
       // 3. Extra custom divider walls (Direct mode)
       let dividersCost = 0;
       for (let t = 0; t < tiers; t++) {
-        for (let b = 0; b < drawersPerTier; b++) {
+        const tBays = getBaysForTier(t);
+        for (let b = 0; b < tBays; b++) {
           const div = getDividerForDrawer(t, b);
           const extraWalls = Math.max(0, (div.h - 3) + (div.v - 1));
           dividersCost += extraWalls * 0.35;
@@ -2016,7 +2053,7 @@ if (export_part == "full") {
     if (isEtsyMode) {
       const etsyOptLabel =
         activeTab === 'bench'
-          ? `${sizePreset} (${tiers}${isFr ? 'É' : 'T'} x ${drawersPerTier}${isFr ? 'T' : 'D'})`
+          ? `${sizePreset} (${tiers}${isFr ? 'É' : 'T'}, ${totalBenchDrawers}${isFr ? 'T' : 'D'}${hasMixedTierBays ? ` ${tierBaysSummary}` : ''})`
           : activeTab === 'ammo'
             ? `${ammoTotalRounds} ${isFr ? 'munitions' : 'Rounds'} (${clampedAmmoCols}x${clampedAmmoRows} ${currentCalSpec.short})`
             : activeTab === 'orbital'
@@ -2077,7 +2114,7 @@ if (export_part == "full") {
         spec += `- Format prédéfini    : ${sizePreset}\n`;
         spec += `- Style de couvercle  : ${lidNames[benchLidStyle] || 'Style ' + benchLidStyle}\n`;
         spec += `- Étages empilés      : ${tiers} ${tiers === 1 ? 'étage' : 'étages'} x ${height} mm (Hauteur totale : ${totalStackedHeightMm} mm)\n`;
-        spec += `- Tiroirs par étage   : ${drawersPerTier} colonnes (${tiers * drawersPerTier} tiroirs au total)\n`;
+        spec += `- Tiroirs par étage   : ${hasMixedTierBays ? tierBaysSummary : `${drawersPerTier} colonnes`} (${totalBenchDrawers} tiroirs au total)\n`;
         spec += `- Empreinte au sol    : ${width} mm (L) x ${depth} mm (P)\n`;
         spec += `- Quincaillerie       : ${totalM3Bolts}x vis M3x30mm (${totalLatches} loquets à came${benchLidStyle === 3 ? ' + 2 pivots de poignée' : ''})\n\n`;
 
@@ -2088,8 +2125,9 @@ if (export_part == "full") {
 
         spec += `[ 3. GRILLES INTERNES (RANG. x COL.) & ÉTIQUETTES ]\n`;
         for (let tierIdx = tiers - 1; tierIdx >= 0; tierIdx--) {
-          spec += `--- Étage ${tierIdx + 1} ---\n`;
-          for (let b = 0; b < drawersPerTier; b++) {
+          const tBays = getBaysForTier(tierIdx);
+          spec += `--- Étage ${tierIdx + 1} (${tBays} ${tBays === 1 ? 'tiroir' : 'tiroirs'}) ---\n`;
+          for (let b = 0; b < tBays; b++) {
             const lbl = (labels[`tier_${tierIdx}_box_${b}`] || '').trim() || '(Sans étiquette)';
             const div = getDividerForDrawer(tierIdx, b);
             spec += `  Tiroir ${b + 1} : Grille [${div.h} rang. x ${div.v} col.] | Étiquette : "${lbl}"\n`;
@@ -2100,7 +2138,7 @@ if (export_part == "full") {
         spec += `- Preset Tier        : ${sizePreset}\n`;
         spec += `- Top Lid Style      : ${lidNames[benchLidStyle] || 'Style ' + benchLidStyle} (18mm Height)\n`;
         spec += `- Stacked Shells     : ${tiers} Tiers x ${height}mm (${totalStackedHeightMm}mm Total Stack Height)\n`;
-        spec += `- Bays per Tier      : ${drawersPerTier} Columns (${tiers * drawersPerTier} Total V-Rail Drawers)\n`;
+        spec += `- Bays per Tier      : ${hasMixedTierBays ? tierBaysSummary : `${drawersPerTier} Columns`} (${totalBenchDrawers} Total V-Rail Drawers)\n`;
         spec += `- Footprint          : ${width}mm (W) x ${depth}mm (D)\n`;
         spec += `- Hardware BOM       : ${totalM3Bolts}x M3x30mm Self-Tapping Screws (${totalLatches} Cam-Latches${benchLidStyle === 3 ? ' + 2 Handle Pivots' : ''})\n\n`;
 
@@ -2111,8 +2149,9 @@ if (export_part == "full") {
 
         spec += `[ 3. PER-DRAWER FUSED GRIDS (ROWS x COLS) & U-TRACK LABELS ]\n`;
         for (let tierIdx = tiers - 1; tierIdx >= 0; tierIdx--) {
-          spec += `--- Tier ${tierIdx + 1} ---\n`;
-          for (let b = 0; b < drawersPerTier; b++) {
+          const tBays = getBaysForTier(tierIdx);
+          spec += `--- Tier ${tierIdx + 1} (${tBays} ${tBays === 1 ? 'Bay' : 'Bays'}) ---\n`;
+          for (let b = 0; b < tBays; b++) {
             const lbl = (labels[`tier_${tierIdx}_box_${b}`] || '').trim() || '(No Label)';
             const div = getDividerForDrawer(tierIdx, b);
             spec += `  Bay ${b + 1}: Grid [${div.h} Rows x ${div.v} Cols] | Label: "${lbl}"\n`;
@@ -2600,14 +2639,16 @@ if (export_part == "full") {
 
     // 1. FULL MULTI-COLOR MODEL ASSEMBLY (All Shells, Drawers, Lid, Handle, Latches & Labels)
     if (mode === 'full') {
+      const tierBaysArr = Array.from({ length: tiers }, (_, t) => getBaysForTier(t));
       const drawerConfigs = [];
       const activeLabels = [];
       for (let t = 0; t < tiers; t++) {
-        for (let b = 0; b < drawersPerTier; b++) {
+        const tBays = tierBaysArr[t];
+        for (let b = 0; b < tBays; b++) {
           const div = getDividerForDrawer(t, b);
           drawerConfigs.push({ rows: div.h || 3, cols: div.v || 1 });
           const txt = (labels[`tier_${t}_box_${b}`] || '').trim();
-          if (txt && enableLabelSlot) activeLabels.push(txt);
+          if (txt && enableLabelSlot) activeLabels.push({ text: txt, bays: tBays });
         }
       }
       return generateBenchFullAssemblySCAD({
@@ -2616,6 +2657,7 @@ if (export_part == "full") {
         height,
         tiers,
         numDrawers: drawersPerTier,
+        tierBays: tierBaysArr,
         lidStyle: benchLidStyle,
         drawerConfigs,
         labelsList: activeLabels,
@@ -2659,9 +2701,10 @@ if (export_part == "full") {
     if (mode === 'label_only') {
       const activeLabels = [];
       for (let t = tiers - 1; t >= 0; t--) {
-        for (let b = 0; b < drawersPerTier; b++) {
+        const tBays = getBaysForTier(t);
+        for (let b = 0; b < tBays; b++) {
           const txt = (labels[`tier_${t}_box_${b}`] || '').trim();
-          if (txt) activeLabels.push(txt);
+          if (txt) activeLabels.push({ text: txt, bays: tBays });
         }
       }
       return generateBenchLabelSCAD({
@@ -2678,7 +2721,10 @@ if (export_part == "full") {
   const getBenchScadFilename = (mode = scadExportMode) => {
     const cleanCode = designCode || 'BENCH-V2';
     const colors = `shell-${casingColorId}_drw-${drawerColorId}_acc-${benchLatchColorId}`;
-    return `${cleanCode}_${sizePreset.toUpperCase()}_${tiers}T_${width}x${depth}x${height}mm_${drawersPerTier}Bay_Lid${benchLidStyle}_${colors}_${mode.toUpperCase()}.scad`;
+    const baysTag = hasMixedTierBays
+      ? `Bays-${Array.from({ length: tiers }, (_, t) => getBaysForTier(t)).join('-')}`
+      : `${drawersPerTier}Bay`;
+    return `${cleanCode}_${sizePreset.toUpperCase()}_${tiers}T_${width}x${depth}x${height}mm_${baysTag}_Lid${benchLidStyle}_${colors}_${mode.toUpperCase()}.scad`;
   };
 
   const getOrbitalScadFilename = (mode = scadExportMode) => {
@@ -2745,7 +2791,7 @@ if (export_part == "full") {
 
     const configDetails =
       activeTab === 'bench'
-        ? `Preset: ${sizePreset}\nDimensions: ${width}x${depth}x${height}mm (${tiers} Tiers, ${drawersPerTier} Drawers/Tier)`
+        ? `Preset: ${sizePreset}\nDimensions: ${width}x${depth}x${height}mm (${tiers} Tiers, ${tierBaysSummary})`
         : activeTab === 'cargo'
           ? `Preset: ${cargoPreset}\nDimensions: ${cargoWidth}x${cargoLength}x${cargoHeight}mm\nGrid: ${cargoCompX}x${cargoCompY}`
           : `Caliber: ${ammoCaliber}\nCapacity: ${clampedAmmoCols}x${clampedAmmoRows} (${ammoTotalRounds} Rounds)`;
@@ -2787,10 +2833,12 @@ Date: ${new Date().toISOString()}
     };
 
     if (activeTab === 'bench') {
+      const tierBaysArray = Array.from({ length: tiers }, (_, t) => getBaysForTier(t));
       const benchConfig = {
         sizePreset,
         tiers,
         drawersPerTier,
+        tierBays: tierBaysArray,
         benchLidStyle,
         width: Number(width),
         depth: Number(depth),
@@ -2810,7 +2858,7 @@ Date: ${new Date().toISOString()}
 
       return {
         ...basePayload,
-        dimensionsSummary: `${sizePreset}: ${width}W x ${depth}D x ${totalStackedHeightMm}H mm (${tiers} Tiers, ${drawersPerTier} Bays/Tier, Lid ${benchLidStyle})`,
+        dimensionsSummary: `${sizePreset}: ${width}W x ${depth}D x ${totalStackedHeightMm}H mm (${tiers} Tiers, ${tierBaysSummary}, Lid ${benchLidStyle})`,
         colorsSummary: `Shell: ${activeCasingColor.name} / Drawers: ${activeDrawerColor.name} / Accent: ${activeBenchLatchColor.name}`,
         configuration: benchConfig,
         productionOutput: {
@@ -2825,6 +2873,7 @@ Date: ${new Date().toISOString()}
         scadFilename: getBenchScadFilename(scadExportMode),
         tiers,
         drawersPerTier,
+        tierBays: tierBaysArray,
         benchLidStyle,
         enableLabelSlot,
         labels,
@@ -3086,6 +3135,7 @@ Date: ${new Date().toISOString()}
       setHeight(50);
       setTiers(2);
       setDrawersPerTier(2);
+      setTierBays({});
       setBenchLidStyle(2);
     } else if (activeTab === 'cargo') {
       setCargoWidth(120);
@@ -3183,6 +3233,14 @@ Date: ${new Date().toISOString()}
           if (cfg.sizePreset ?? data.sizePreset) setSizePreset(cfg.sizePreset ?? data.sizePreset);
           setTiers(cfg.tiers ?? data.tiers ?? 2);
           setDrawersPerTier(cfg.drawersPerTier ?? data.drawersPerTier ?? 2);
+          const recalledTierBays = cfg.tierBays ?? data.tierBays;
+          if (Array.isArray(recalledTierBays)) {
+            const tbMap = {};
+            recalledTierBays.forEach((b, idx) => { tbMap[idx] = b; });
+            setTierBays(tbMap);
+          } else {
+            setTierBays({});
+          }
           setBenchLidStyle(cfg.benchLidStyle ?? data.benchLidStyle ?? 2);
           setWidth(cfg.width ?? data.width ?? 200);
           setDepth(cfg.depth ?? cfg.length ?? data.length ?? 150);
@@ -3570,12 +3628,13 @@ Date: ${new Date().toISOString()}
       });
 
       const wall = 2.4;
-      const bayW = (width - wall * (drawersPerTier + 1)) / drawersPerTier;
-      const faceW = bayW - 0.4; // Individual drawer face framed inside each bay!
       const explodeGap = explodedView ? 28 : 0;
       const lidH = 18;
 
       for (let t = 0; t < tiers; t++) {
+        const tBays = getBaysForTier(t);
+        const bayW = (width - wall * (tBays + 1)) / tBays;
+        const faceW = bayW - 0.4; // Individual drawer face framed inside each bay!
         const tierY = t * (height + explodeGap);
         const tierGroup = new THREE.Group();
         tierGroup.position.y = tierY;
@@ -3589,7 +3648,7 @@ Date: ${new Date().toISOString()}
         backPlate.position.set(0, height / 2, -depth / 2 + wall / 2);
         tierGroup.add(bottomPlate, topPlate, backPlate);
 
-        for (let wIdx = 0; wIdx <= drawersPerTier; wIdx++) {
+        for (let wIdx = 0; wIdx <= tBays; wIdx++) {
           const wallX = -width / 2 + wall / 2 + wIdx * (bayW + wall);
           const vWall = new THREE.Mesh(new THREE.BoxGeometry(wall, height - wall * 2, depth - wall), casingMat);
           vWall.position.set(wallX, height / 2, wall / 2);
@@ -3614,7 +3673,7 @@ Date: ${new Date().toISOString()}
         const dD = depth - wall * 2 - 0.4;
         const dH = height - wall * 2 - 0.8;
 
-        for (let b = 0; b < drawersPerTier; b++) {
+        for (let b = 0; b < tBays; b++) {
           const drawerKey = `tier_${t}_box_${b}`;
           const bayCenterX = -width / 2 + wall + bayW / 2 + b * (bayW + wall);
           const pivotGroup = new THREE.Group();
@@ -4826,6 +4885,8 @@ Date: ${new Date().toISOString()}
     activeTab,
     tiers,
     drawersPerTier,
+    tierBays,
+    getBaysForTier,
     benchLidStyle,
     enableAmmoLidBorder,
     width,
@@ -4903,7 +4964,7 @@ Date: ${new Date().toISOString()}
       const ratio = Math.max(swingOpenAmount, isIndividuallyOpen ? 0.92 : 0, explodedSlide);
       item.targetZ = ratio * (item.maxPull || 95);
     });
-  }, [swingOpenAmount, openDrawersMap, explodedView, drawersPerTier]);
+  }, [swingOpenAmount, openDrawersMap, explodedView, drawersPerTier, tierBays]);
   // ADD SUCCESS VIEW HERE
   if (isSuccessPage) {
     return (
@@ -5340,7 +5401,7 @@ Date: ${new Date().toISOString()}
                           {activeTab === 'bench'
                             ? tiers === 0
                               ? `${t('standaloneLid')} • ${lidStyleNames[benchLidStyle]}`
-                              : `${sizePreset} • ${tiers} ${tiers === 1 ? t('tierSingular') : t('tierPlural')} (${tiers * drawersPerTier} ${t('drawersWord')})`
+                              : `${sizePreset} • ${tiers} ${tiers === 1 ? t('tierSingular') : t('tierPlural')} (${totalBenchDrawers} ${t('drawersWord')})`
                             : activeTab === 'ammo'
                               ? `${currentCalSpec.name} • ${ammoTotalRounds} ${t('roundsWord')} (${clampedAmmoCols}×${clampedAmmoRows})`
                               : activeTab === 'orbital'
@@ -5435,7 +5496,8 @@ Date: ${new Date().toISOString()}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                           {Array.from({ length: tiers }).map((_, tRev) => {
                             const tierIdx = tiers - 1 - tRev;
-                            return Array.from({ length: drawersPerTier }).map((__, b) => {
+                            const tBays = getBaysForTier(tierIdx);
+                            return Array.from({ length: tBays }).map((__, b) => {
                               const key = `tier_${tierIdx}_box_${b}`;
                               const div = getDividerForDrawer(tierIdx, b);
                               const lbl = enableLabelSlot ? (labels[key] || '').trim() : '';
@@ -5855,8 +5917,13 @@ Date: ${new Date().toISOString()}
                     {tiers > 0 && (
                       <>
                         <div>
-                          <div className="text-xs font-semibold mb-1.5">
-                            {t('drawerBaysPerTier')}
+                          <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                            <span>{t('drawerBaysPerTier')}</span>
+                            {hasMixedTierBays && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#38bdf8]/15 border border-[#38bdf8]/40 text-[#38bdf8]">
+                                {tierBaysSummary}
+                              </span>
+                            )}
                           </div>
                           <div className="grid grid-cols-3 gap-1.5">
                             {[
@@ -5867,8 +5934,11 @@ Date: ${new Date().toISOString()}
                               <button
                                 key={c.cols}
                                 type="button"
-                                onClick={() => setDrawersPerTier(c.cols)}
-                                className={`py-1.5 px-2 rounded border text-[11px] font-bold transition-all ${drawersPerTier === c.cols
+                                onClick={() => {
+                                  setDrawersPerTier(c.cols);
+                                  setTierBays({});
+                                }}
+                                className={`py-1.5 px-2 rounded border text-[11px] font-bold transition-all ${!hasMixedTierBays && drawersPerTier === c.cols
                                   ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
                                   : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8] hover:text-white'
                                   }`}
@@ -5877,6 +5947,46 @@ Date: ${new Date().toISOString()}
                               </button>
                             ))}
                           </div>
+                          {tiers > 1 && (
+                            <div className="mt-2 p-2 rounded-lg bg-[#090d16]/90 border border-[#1e293b] space-y-1.5">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748b]">
+                                {lang === 'fr' ? 'Ou personnaliser par étage' : 'Or customize per tier'}
+                              </div>
+                              {Array.from({ length: tiers }).map((_, tRev) => {
+                                const tierIdx = tiers - 1 - tRev;
+                                const tBays = getBaysForTier(tierIdx);
+                                const posTag =
+                                  tierIdx === tiers - 1
+                                    ? (lang === 'fr' ? 'Haut' : 'Top')
+                                    : tierIdx === 0
+                                      ? (lang === 'fr' ? 'Bas' : 'Bottom')
+                                      : '';
+                                return (
+                                  <div key={`cfg_tb_${tierIdx}`} className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-semibold text-[#cbd5e1]">
+                                      {t('tierSingular')} {tierIdx + 1}
+                                      {posTag && <span className="text-[10px] text-[#64748b] ml-1">({posTag})</span>}
+                                    </span>
+                                    <div className="grid grid-cols-3 gap-1 w-32">
+                                      {[1, 2, 3].map((n) => (
+                                        <button
+                                          key={`cfg_tb_${tierIdx}_${n}`}
+                                          type="button"
+                                          onClick={() => setTierBays((p) => ({ ...p, [tierIdx]: n }))}
+                                          className={`py-0.5 rounded border text-[10px] font-bold transition-all ${tBays === n
+                                            ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                                            : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                            }`}
+                                        >
+                                          {n}B
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
 
                         {/* Allow Tier Height selection in Direct Mode OR whenever "+1 Add-On Tier" is active! */}
@@ -6088,10 +6198,33 @@ Date: ${new Date().toISOString()}
                   <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                     {Array.from({ length: tiers }).map((_, tRev) => {
                       const tierIdx = tiers - 1 - tRev;
+                      const tBays = getBaysForTier(tierIdx);
+                      const maxChars = getMaxLabelCharsForBays(tBays);
                       return (
                         <div key={tierIdx} className="space-y-1.5">
-                          <div className="text-[10px] font-bold text-[#38bdf8]">{t('tierSingular')} {tierIdx + 1}</div>
-                          {Array.from({ length: drawersPerTier }).map((__, b) => {
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-[#38bdf8]">
+                              {t('tierSingular')} {tierIdx + 1}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <span className="text-[9px] text-[#64748b] uppercase mr-0.5">{t('bayLabel')}s:</span>
+                              {[1, 2, 3].map((n) => (
+                                <button
+                                  key={`tb_${tierIdx}_${n}`}
+                                  type="button"
+                                  onClick={() => setTierBays((p) => ({ ...p, [tierIdx]: n }))}
+                                  className={`w-5 h-4 rounded text-[10px] font-bold transition-colors ${tBays === n
+                                    ? 'bg-[#38bdf8]/25 border border-[#38bdf8] text-[#38bdf8]'
+                                    : 'bg-[#0b0f19] border border-[#1e293b] text-[#64748b] hover:text-white'
+                                    }`}
+                                  title={`${n} ${n === 1 ? 'Bay' : 'Bays'}`}
+                                >
+                                  {n}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {Array.from({ length: tBays }).map((__, b) => {
                             const key = `tier_${tierIdx}_box_${b}`;
                             const div = getDividerForDrawer(tierIdx, b);
                             return (
@@ -6100,13 +6233,13 @@ Date: ${new Date().toISOString()}
                                   <span className="text-[10px] text-[#94a3b8] w-12">{t('bayLabel')} {b + 1}:</span>
                                   <input
                                     type="text"
-                                    maxLength={benchMaxLabelChars}
-                                    placeholder={`${t('labelPlaceholderPrefix')} ${benchMaxLabelChars})`}
+                                    maxLength={maxChars}
+                                    placeholder={`${t('labelPlaceholderPrefix')} ${maxChars})`}
                                     value={labels[key] || ''}
                                     onChange={(e) =>
                                       setLabels((p) => ({
                                         ...p,
-                                        [key]: e.target.value.toUpperCase().slice(0, benchMaxLabelChars)
+                                        [key]: e.target.value.toUpperCase().slice(0, maxChars)
                                       }))
                                     }
                                     className="flex-1 bg-[#0b0f19] border border-[#1e293b] rounded px-2 py-1 text-xs text-white font-mono"
@@ -6886,7 +7019,7 @@ Date: ${new Date().toISOString()}
               {activeTab === 'bench'
                 ? tiers === 0
                   ? `${t('lidOnly')} (${t('styleWord')} ${benchLidStyle}) • ${t('camLatches2')}`
-                  : `${tiers} ${tiers === 1 ? t('tierSingular') : t('tierPlural')} • ${tiers * drawersPerTier} ${t('drawersWord')}${benchLidStyle === 0 ? ` ${t('noLidNote')}` : ''}`
+                  : `${tiers} ${tiers === 1 ? t('tierSingular') : t('tierPlural')} • ${totalBenchDrawers} ${t('drawersWord')}${benchLidStyle === 0 ? ` ${t('noLidNote')}` : ''}`
                 : activeTab === 'ammo'
                   ? `${ammoShellX}×${ammoShellY}×${ammoShellZ}mm • ${ammoTotalRounds} ${t('rdsLabel')} (${currentCalSpec.short})`
                   : activeTab === 'orbital'
