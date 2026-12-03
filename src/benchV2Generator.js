@@ -292,9 +292,9 @@ module drawer() {
                     translate([0, -0.4, lbl_z - 2.5])
                         cube([track_w, 0.8, 0.8], center=true);
                 }
-                // Inner Slide-In Label Slot (1.6mm deep for 1.2mm plate, open top)
+                // Inner Slide-In Label Slot (1.38mm snug friction-fit depth for 1.2mm plate, open top)
                 translate([0, -lbl_d/2 - 0.1, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 4.0, 1.6, lbl_h], center=true);
+                    cube([track_w - 4.0, 1.38, lbl_h], center=true);
                 // Front Viewing Window
                 translate([0, -lbl_d, lbl_z + lbl_h/2 + 1.4])
                     cube([track_w - 8.0, 2.4, lbl_h], center=true);
@@ -481,8 +481,9 @@ module bench_lid() {
 
 module carry_handle() {
     // 11.6mm thick (+/-5.8mm around screw axis at Z = lid_h/2 + 6.0) so handle lays dead-flat at +/-90 deg on either side!
-    // Pillar cutout clears R = 10.3mm pillar corner with >1.2mm margin across full -90..+90 deg swing; M3 outer cheeks countersunk.
+    // Sweeping rounded inner arch (no 90-deg corner dig), wider 20mm-spaced finger scallops, and 2.0mm 45-deg comfort bevels on BOTH faces (zero supports!).
     h_thick = 11.6;
+    chamf = 2.0;
     difference() {
         union() {
             hull() {
@@ -495,13 +496,24 @@ module carry_handle() {
             }
         }
         
-        // Center Finger Opening (30mm tall x 71mm wide clear of lid pillars)
+        // Sweeping Rounded Center Finger Opening (clears lid pillars with smooth R=9mm arch -> eliminates sharp 90-deg inner corner)
         hull() {
             for (side = [-1, 1]) {
-                translate([side * 34.5, 19, 0])
-                    cylinder(h = h_thick + 6, r = 4, center=true, $fn=32);
-                translate([side * 34.5, -10, 0])
-                    cylinder(h = h_thick + 6, r = 4, center=true, $fn=32);
+                translate([side * 34.5, 14.5, 0])
+                    cylinder(h = h_thick + 6, r = 9.0, center=true, $fn=48);
+                translate([side * 42.5, -10, 0])
+                    cylinder(h = h_thick + 6, r = 9.0, center=true, $fn=48);
+            }
+        }
+        // 45-deg Top & Bottom Comfort Bevels along the Sweeping Inner Arch (support-free!)
+        for (z_dir = [-1, 1]) {
+            hull() {
+                for (side = [-1, 1]) {
+                    translate([side * 34.5, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true, $fn=48);
+                    translate([side * 42.5, -10, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true, $fn=48);
+                }
             }
         }
         
@@ -524,10 +536,14 @@ module carry_handle() {
                 cylinder(h = 1.6, r1 = 1.65, r2 = 3.2, center=true, $fn=32);
         }
         
-        // Ergonomic Finger Grooves along underside of grip bar
-        for (fg = [-27, -9, 9, 27]) {
-            translate([fg, 15.5, 0])
-                cylinder(h = h_thick + 6, r = 9.0, center=true, $fn=64);
+        // Wider Ergonomic Finger Scallops (20mm spacing, R=10.5mm) + 2.0mm 45-deg Comfort Bevels on BOTH Faces!
+        for (fg = [-30, -10, 10, 30]) {
+            translate([fg, 14.5, 0])
+                cylinder(h = h_thick + 6, r = 10.5, center=true, $fn=64);
+            for (z_dir = [-1, 1]) {
+                translate([fg, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                    cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 10.5 : 10.5 + chamf, r2 = z_dir > 0 ? 10.5 + chamf : 10.5, center=true, $fn=64);
+            }
         }
     }
 }
@@ -658,7 +674,7 @@ export function generateBenchLabelSCAD({
     const bayW = (width - wall * (numDrawers + 1)) / numDrawers;
     const faceW = bayW - 0.4;
     const trackW = Math.min(80, faceW - 12);
-    const plateW = Number((trackW - 4.6).toFixed(1));
+    const plateW = Number((trackW - 4.25).toFixed(2)); // Snug 0.25mm width clearance inside track_w - 4.0 slot
 
     const validLabels = (labelsList || [])
         .map((s) => String(s || "").trim())
@@ -785,7 +801,7 @@ inner_wall = 1.68; // Exact 4x 0.42mm line width for solid gap-free Bambu walls
 track_w = min(80, face_w - 12);
 track_h = 16;
 track_depth = 5;
-plate_w = track_w - 4.6;
+plate_w = track_w - 4.25; // Snug 0.25mm width clearance inside track_w - 4.0 slot
 
 // --- 1. SHELL MODULE ---
 module bench_shell() {
@@ -965,7 +981,7 @@ module drawer(div_rows = 3, div_cols = 1) {
                         cube([track_w, 0.8, 0.8], center=true);
                 }
                 translate([0, -lbl_d/2 - 0.1, lbl_z + lbl_h/2 + 1.4])
-                    cube([track_w - 4.0, 1.6, lbl_h], center=true);
+                    cube([track_w - 4.0, 1.38, lbl_h], center=true);
                 translate([0, -lbl_d, lbl_z + lbl_h/2 + 1.4])
                     cube([track_w - 8.0, 2.4, lbl_h], center=true);
             }
@@ -1095,6 +1111,7 @@ module bench_lid() {
 
 module carry_handle() {
     h_thick = 11.6;
+    chamf = 2.0;
     difference() {
         hull() {
             for (side = [-1, 1]) {
@@ -1104,8 +1121,18 @@ module carry_handle() {
         }
         hull() {
             for (side = [-1, 1]) {
-                translate([side * 34.5, 19, 0]) cylinder(h = h_thick + 6, r = 4, center=true);
-                translate([side * 34.5, -10, 0]) cylinder(h = h_thick + 6, r = 4, center=true);
+                translate([side * 34.5, 14.5, 0]) cylinder(h = h_thick + 6, r = 9.0, center=true);
+                translate([side * 42.5, -10, 0]) cylinder(h = h_thick + 6, r = 9.0, center=true);
+            }
+        }
+        for (z_dir = [-1, 1]) {
+            hull() {
+                for (side = [-1, 1]) {
+                    translate([side * 34.5, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true);
+                    translate([side * 42.5, -10, z_dir * (h_thick/2 - chamf/2)])
+                        cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 9.0 : 9.0 + chamf, r2 = z_dir > 0 ? 9.0 + chamf : 9.0, center=true);
+                }
             }
         }
         for (side = [-1, 1]) {
@@ -1114,8 +1141,12 @@ module carry_handle() {
             translate([side * 58.5, 0, 0]) rotate([0, 90, 0]) cylinder(h = 4.6, r = 3.2, center=true);
             translate([side * 55.7, 0, 0]) rotate([0, side * 90, 0]) cylinder(h = 1.6, r1 = 1.65, r2 = 3.2, center=true);
         }
-        for (fg = [-27, -9, 9, 27]) {
-            translate([fg, 15.5, 0]) cylinder(h = h_thick + 6, r = 9.0, center=true);
+        for (fg = [-30, -10, 10, 30]) {
+            translate([fg, 14.5, 0]) cylinder(h = h_thick + 6, r = 10.5, center=true);
+            for (z_dir = [-1, 1]) {
+                translate([fg, 14.5, z_dir * (h_thick/2 - chamf/2)])
+                    cylinder(h = chamf + 0.2, r1 = z_dir > 0 ? 10.5 : 10.5 + chamf, r2 = z_dir > 0 ? 10.5 + chamf : 10.5, center=true);
+            }
         }
     }
 }
