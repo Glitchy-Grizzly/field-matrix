@@ -493,40 +493,51 @@ function createBadgeTexture({
 }
 
 function createDimensionSprite(text, isWarning = false) {
+  const dpr = 3;
+  const logicalW = 320;
+  const logicalH = 84;
   const canvas = document.createElement('canvas');
-  canvas.width = 320;
-  canvas.height = 84;
+  canvas.width = logicalW * dpr;
+  canvas.height = logicalH * dpr;
   const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = isWarning ? 'rgba(145, 28, 28, 0.94)' : 'rgba(15, 23, 42, 0.92)';
+  ctx.fillStyle = isWarning ? 'rgba(145, 28, 28, 0.96)' : 'rgba(11, 17, 32, 0.94)';
   const r = 16;
   ctx.beginPath();
-  ctx.moveTo(r, 8);
+  ctx.moveTo(8 + r, 8);
   ctx.lineTo(312 - r, 8);
   ctx.quadraticCurveTo(312, 8, 312, 8 + r);
   ctx.lineTo(312, 76 - r);
   ctx.quadraticCurveTo(312, 76, 312 - r, 76);
-  ctx.lineTo(r, 76);
+  ctx.lineTo(8 + r, 76);
   ctx.quadraticCurveTo(8, 76, 8, 76 - r);
   ctx.lineTo(8, 8 + r);
-  ctx.quadraticCurveTo(8, 8, r, 8);
+  ctx.quadraticCurveTo(8, 8, 8 + r, 8);
   ctx.closePath();
   ctx.fill();
 
   ctx.strokeStyle = isWarning ? '#ff8080' : '#38bdf8';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  ctx.fillStyle = isWarning ? '#ffffff' : '#f1f5f9';
-  ctx.font = 'bold 28px monospace';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 31px "Inter", "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 160, 42);
+  ctx.fillText(text, 160, 43);
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(42, 11, 1);
+  sprite.scale.set(52, 13.6, 1);
   sprite.renderOrder = 999;
   return sprite;
 }
@@ -5418,10 +5429,27 @@ Date: ${new Date().toISOString()}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="text-lg font-black text-[#38bdf8]">
-                          ${calculatePrice().toFixed(2)}
-                        </div>
-                        <div className="text-[10px] font-mono text-[#64748b]">
+                        {isEtsyMode ? (
+                          <div className="inline-block px-2.5 py-0.5 rounded bg-[#3b1526] border border-[#f43f5e]/60 text-xs font-bold text-[#fecdd3]">
+                            Etsy:{' '}
+                            {activeTab === 'bench'
+                              ? tiers === 0
+                                ? t('lidOnly')
+                                : benchLidStyle === 0
+                                  ? `${t('addonShort')} ${height}mm`
+                                  : sizePreset
+                              : activeTab === 'ammo'
+                                ? `${ammoTotalRounds} ${t('rdsLabel')}`
+                                : activeTab === 'orbital'
+                                  ? orbitalTierName
+                                  : cargoPreset}
+                          </div>
+                        ) : (
+                          <div className="text-lg font-black text-[#38bdf8]">
+                            ${calculatePrice().toFixed(2)}
+                          </div>
+                        )}
+                        <div className="text-[10px] font-mono text-[#64748b] mt-0.5">
                           Ref: {designCode}
                         </div>
                       </div>
@@ -7158,15 +7186,15 @@ Date: ${new Date().toISOString()}
                 Etsy:{' '}
                 {activeTab === 'bench'
                   ? tiers === 0
-                    ? `${t('lidOnly')} ($${calculatePrice().toFixed(0)})`
+                    ? t('lidOnly')
                     : benchLidStyle === 0
-                      ? `${t('addonShort')} ${height}mm ($${calculatePrice().toFixed(0)})`
-                      : `${sizePreset} ($${calculatePrice().toFixed(0)})`
+                      ? `${t('addonShort')} ${height}mm`
+                      : sizePreset
                   : activeTab === 'ammo'
-                    ? `${ammoTotalRounds} ${t('rdsLabel')} ($${calculatePrice().toFixed(0)})`
+                    ? `${ammoTotalRounds} ${t('rdsLabel')}`
                     : activeTab === 'orbital'
-                      ? `${orbitalTierName} ($${calculatePrice().toFixed(0)})`
-                      : `${cargoPreset} ($${calculatePrice().toFixed(0)})`}
+                      ? orbitalTierName
+                      : cargoPreset}
               </span>
             ) : (
               <span className="text-lg font-black text-[#38bdf8]">${calculatePrice().toFixed(2)}</span>
