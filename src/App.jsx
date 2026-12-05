@@ -1463,7 +1463,8 @@ export default function App() {
     const titleText = (ammoLidTitle || cal.short || '9MM').trim().replace(/"/g, '\\"');
     const subText = showAmmoRoundCount ? `${totalRounds} RDS` : '';
     const numLatches = shellW >= 130 ? 2 : 1;
-    const magPairs = Math.max(shellW, shellD) >= 150 ? 6 : 4;
+    const magPairs = 4; // Always 4 corner magnet pairs (8 magnets total) for smooth no-spill release
+    const hasCenterFeet = Math.max(shellW, shellD) >= 150; // 2 solid PETG anti-sag center feet on large trays + 2 center exterior pads
     const magDia = Number((activeMagnetDia + 0.2).toFixed(1)); // 0.2mm glue tolerance
     const magDepth = 2.15; // 2mm magnet + 0.15mm glue tolerance
 
@@ -1513,8 +1514,14 @@ shaft_h = ${shaftH};
 tbar_w = min(tray_w * 0.45, max(30, pitch * 2.2));
 num_latches = ${numLatches};
 mag_pairs = ${magPairs};
+has_center_feet = ${hasCenterFeet ? 'true' : 'false'};
 mag_d = ${magDia};
 mag_t = ${magDepth};
+pad_d = 10.6;            // 10x3mm silicone pad pocket diameter (0.6mm ease)
+tray_pad_depth = 2.0;    // Pad protrudes 1.0mm below 4.5mm tray foot for bench grip
+base_relief_d = 11.6;    // Relief pocket in base inner floor (clears tray silicone pad)
+base_relief_depth = 1.6; // 0.6mm open clearance so tray magnets sit 100% flush
+ext_pad_depth = 1.0;     // Exterior case bottom silicone pad dimple (same as Orbital/Bench)
 
 // --- 1. STANDING BALLISTIC TRAY (WITH 8x3MM MAGNET FEET) ---
 module ballistic_tray() {
@@ -1551,7 +1558,7 @@ module ballistic_tray() {
             }
         }
 
-        // Bottom Standoff Feet with 8.2x3.2mm Magnet Pockets
+        // Bottom Standoff Feet: 4 Corner Magnet Feet + 4 Inboard Silicone Pad Feet (+ 2 Solid Center Anti-Sag Feet on Large Trays)
         mx = tray_w / 2 - 7.5;
         my = tray_d / 2 - 7.5;
         for (fx = [-mx, mx]) {
@@ -1559,14 +1566,23 @@ module ballistic_tray() {
                 tray_magnet_foot(tray_w / 2 + fx, tray_d / 2 + fy);
             }
         }
-        if (mag_pairs == 6) {
+        // 4 Inboard 10x3mm Silicone Pad Feet (recessed 2.0mm -> protrudes 1.0mm, drops into base floor relief pockets)
+        sfx = (tray_w >= tray_d) ? max(8.5, mx - 16.5) : mx;
+        sfy = (tray_w >= tray_d) ? my : max(8.5, my - 16.5);
+        for (fx = [-sfx, sfx]) {
+            for (fy = [-sfy, sfy]) {
+                tray_silicone_foot(tray_w / 2 + fx, tray_d / 2 + fy);
+            }
+        }
+        // 2 Solid PETG Center Anti-Sag Feet on Large Trays (no center magnets -> smooth peel-off!)
+        if (has_center_feet) {
             if (shell_w >= shell_d) {
                 for (fy = [-my, my]) {
-                    tray_magnet_foot(tray_w / 2, tray_d / 2 + fy);
+                    tray_support_foot(tray_w / 2, tray_d / 2 + fy);
                 }
             } else {
                 for (fx = [-mx, mx]) {
-                    tray_magnet_foot(tray_w / 2 + fx, tray_d / 2);
+                    tray_support_foot(tray_w / 2 + fx, tray_d / 2);
                 }
             }
         }
@@ -1580,6 +1596,20 @@ module tray_magnet_foot(x, y) {
         translate([0, 0, -0.05])
             cylinder(h = mag_t + 0.05, d = mag_d);
     }
+}
+
+module tray_silicone_foot(x, y) {
+    translate([x, y, -foot_h])
+    difference() {
+        cylinder(h = foot_h, r1 = (pad_d / 2) + 1.3, r2 = (pad_d / 2) + 2.1);
+        translate([0, 0, -0.05])
+            cylinder(h = tray_pad_depth + 0.05, d = pad_d);
+    }
+}
+
+module tray_support_foot(x, y) {
+    translate([x, y, -foot_h])
+        cylinder(h = foot_h, r1 = (mag_d / 2) + 2.2, r2 = 7.25);
 }
 
 module snap_socket_cutout() {
@@ -1751,7 +1781,7 @@ module base_shell() {
                 cylinder(d = 2.85, h = 8.0, center = true);
         }
 
-        // Base Floor Dynamic 2mm Magnet Pockets
+        // Base Inner Floor: 4 Corner 8x2mm Magnet Pockets
         mx = tray_w / 2 - 7.5;
         my = tray_d / 2 - 7.5;
         for (fx = [-mx, mx]) {
@@ -1760,16 +1790,34 @@ module base_shell() {
                     cylinder(h = mag_t + 0.1, d = mag_d);
             }
         }
-        if (mag_pairs == 6) {
+        // Base Inner Floor: 4 Matching Relief Pockets for Tray Silicone Feet (zero magnet interference!)
+        sfx = (tray_w >= tray_d) ? max(8.5, mx - 16.5) : mx;
+        sfy = (tray_w >= tray_d) ? my : max(8.5, my - 16.5);
+        for (fx = [-sfx, sfx]) {
+            for (fy = [-sfy, sfy]) {
+                translate([fx, fy, floor_t - base_relief_depth])
+                    cylinder(h = base_relief_depth + 0.1, d = base_relief_d);
+            }
+        }
+        // Base Exterior Underside: Recessed 10x3mm Silicone Foot Dimples (4 corners + 2 center on large cases)
+        efx = shell_w / 2 - 14.0;
+        efy = shell_d / 2 - 14.0;
+        for (fx = [-efx, efx]) {
+            for (fy = [-efy, efy]) {
+                translate([fx, fy, -0.05])
+                    cylinder(h = ext_pad_depth + 0.05, d = pad_d);
+            }
+        }
+        if (has_center_feet) {
             if (shell_w >= shell_d) {
-                for (fy = [-my, my]) {
-                    translate([0, fy, floor_t - mag_t])
-                        cylinder(h = mag_t + 0.1, d = mag_d);
+                for (fy = [-efy, efy]) {
+                    translate([0, fy, -0.05])
+                        cylinder(h = ext_pad_depth + 0.05, d = pad_d);
                 }
             } else {
-                for (fx = [-mx, mx]) {
-                    translate([fx, 0, floor_t - mag_t])
-                        cylinder(h = mag_t + 0.1, d = mag_d);
+                for (fx = [-efx, efx]) {
+                    translate([fx, 0, -0.05])
+                        cylinder(h = ext_pad_depth + 0.05, d = pad_d);
                 }
             }
         }
@@ -2103,7 +2151,8 @@ if (export_part == "full") {
     }
 
     if (activeTab === 'ammo') {
-      const magCount = Math.max(ammoShellX, ammoShellY) >= 150 ? 12 : 8;
+      const magCount = 8; // 4 corner magnet pairs on all sizes
+      const padCount = Math.max(ammoShellX, ammoShellY) >= 150 ? 10 : 8; // 4 tray pads + 4 (or 6) exterior case pads
 
       if (isFr) {
         spec += `[ 1. SPÉCIFICATIONS — AMMO MATRIX ]\n`;
@@ -2112,7 +2161,7 @@ if (export_part == "full") {
         spec += `- Boîtier extérieur   : ${ammoShellX} x ${ammoShellY} x ${ammoShellZ} mm\n`;
         spec += `- Plateau amovible    : ${ammoTrayX} x ${ammoTrayY} x ${ammoTrayZ} mm\n`;
         spec += `- Alésage / Pas       : Ø${currentCalSpec.holeDia} mm / pas ${currentCalSpec.pitch} mm\n`;
-        spec += `- Quincaillerie       : 4x vis M3x20mm, 4x écrous M3, ${magCount}x aimants (${activeMagnetDia}x2mm)\n`;
+        spec += `- Quincaillerie       : 4x vis M3x20mm, 4x écrous M3, ${magCount}x aimants (${activeMagnetDia}x2mm), ${padCount}x patins silicone 10x3mm\n`;
         spec += `- Base / Couvercle    : ${cName(activeAmmoBaseColor)} (${activeAmmoBaseColor.hex}) / ${cName(activeAmmoLidColor)} (${activeAmmoLidColor.hex})\n`;
         spec += `- Plateau / Accents   : ${cName(activeAmmoTrayColor)} (${activeAmmoTrayColor.hex}) / ${cName(activeAmmoLatchColor)} (${activeAmmoLatchColor.hex})\n`;
         spec += `- Texte couvercle     : "${ammoLidTitle}"${showAmmoRoundCount ? ` / "${ammoTotalRounds} RDS"` : ' (Compteur masqué)'}\n`;
@@ -2123,7 +2172,7 @@ if (export_part == "full") {
         spec += `- Exterior Shell    : ${ammoShellX} x ${ammoShellY} x ${ammoShellZ} mm\n`;
         spec += `- Standing Tray     : ${ammoTrayX} x ${ammoTrayY} x ${ammoTrayZ} mm\n`;
         spec += `- Bore & Pitch      : Ø${currentCalSpec.holeDia} mm Hole / ${currentCalSpec.pitch} mm Pitch\n`;
-        spec += `- Hardware BOM      : 4x M3x20mm SHCS, 4x M3 Hex Nuts, ${magCount}x (${activeMagnetDia}x2mm) Magnets\n`;
+        spec += `- Hardware BOM      : 4x M3x20mm SHCS, 4x M3 Hex Nuts, ${magCount}x (${activeMagnetDia}x2mm) Magnets, ${padCount}x 10x3mm Silicone Pads\n`;
         spec += `- Base / Lid Color  : ${activeAmmoBaseColor.name} (${activeAmmoBaseColor.hex}) / ${activeAmmoLidColor.name} (${activeAmmoLidColor.hex})\n`;
         spec += `- Tray / Accent     : ${activeAmmoTrayColor.name} (${activeAmmoTrayColor.hex}) / ${activeAmmoLatchColor.name} (${activeAmmoLatchColor.hex})\n`;
         spec += `- Lid Inlay Text    : "${ammoLidTitle}"${showAmmoRoundCount ? ` / "${ammoTotalRounds} RDS"` : ' (Round Count Off)'}\n`;
@@ -2932,7 +2981,7 @@ Date: ${new Date().toISOString()}
         benchLatchColorId
       };
     } else if (activeTab === 'ammo') {
-      const magCount = Math.max(ammoShellX, ammoShellY) >= 150 ? 12 : 8;
+      const magCount = 8; // 4 corner magnet pairs on all sizes
 
       const ammoConfig = {
         ammoCaliber,
@@ -4260,19 +4309,31 @@ Date: ${new Date().toISOString()}
       const mx = ammoTrayX / 2 - 7.5;
       const my = ammoTrayY / 2 - 7.5;
 
-      // Default 4 corners
-      let magCoords = [[-mx, -my], [mx, -my], [-mx, my], [mx, my]];
+      // Always 4 corner magnets (smooth peel-off on all sizes)
+      const magCoords = [[-mx, -my], [mx, -my], [-mx, my], [mx, my]];
 
-      // Add the 2 extra center magnets to the longest edge
+      // 2 solid PETG anti-sag center feet on large trays (no magnets)
       if (Math.max(ammoShellX, ammoShellY) >= 150) {
-        if (ammoShellX >= ammoShellY) {
-          // Box is wider than it is deep: add to front and back center
-          magCoords.push([0, -my], [0, my]);
-        } else {
-          // Box is deeper than it is wide: add to left and right center
-          magCoords.push([-mx, 0], [mx, 0]);
-        }
+        const centerFootCoords = ammoShellX >= ammoShellY ? [[0, -my], [0, my]] : [[-mx, 0], [mx, 0]];
+        centerFootCoords.forEach(([fx, fy]) => {
+          const cFoot = new THREE.Mesh(new THREE.CylinderGeometry(activeMagnetDia / 2 + 2.2, 7.25, footH, 16), trayMat);
+          cFoot.position.set(fx, -ammoTrayZ / 2 - footH / 2, fy);
+          trayGroup.add(cFoot);
+        });
       }
+
+      // 4 inboard 10x3mm silicone pad feet on tray
+      const sfx = ammoTrayX >= ammoTrayY ? Math.max(8.5, mx - 16.5) : mx;
+      const sfy = ammoTrayX >= ammoTrayY ? my : Math.max(8.5, my - 16.5);
+      const padMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9 });
+      [[-sfx, -sfy], [sfx, -sfy], [-sfx, sfy], [sfx, sfy]].forEach(([fx, fy]) => {
+        const sFoot = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 7.4, footH, 16), trayMat);
+        sFoot.position.set(fx, -ammoTrayZ / 2 - footH / 2, fy);
+        trayGroup.add(sFoot);
+        const padMesh = new THREE.Mesh(new THREE.CylinderGeometry(5.0, 5.0, 1.0, 16), padMat);
+        padMesh.position.set(fx, -ammoTrayZ / 2 - footH - 0.5, fy);
+        trayGroup.add(padMesh);
+      });
 
       magCoords.forEach(([fx, fy]) => {
         // Tray Standoff Foot
