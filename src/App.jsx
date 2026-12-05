@@ -1051,7 +1051,28 @@ export default function App() {
   // ==========================================
   const [orbitalSize, setOrbitalSize] = useState(180); // 100 (Small) | 180 (Large Custom)
   const [orbitalDepth, setOrbitalDepth] = useState(28); // 28 | 42 | 56 mm usable bin depth
-  const [orbitalDividers, setOrbitalDividers] = useState(1); // 1 (Open) | 2 (Split)
+  const [orbitalDividers, setOrbitalDividers] = useState(1); // 1 (Open) | 2 (Split) default
+  const [orbitalTrayDividers, setOrbitalTrayDividers] = useState([1, 1, 1, 1]); // Per-tray [0..3]: 1=Open, 2=Split
+  const orbitalSplitCount = useMemo(
+    () => (orbitalSize === 100 ? 0 : orbitalTrayDividers.filter((v) => v >= 2).length),
+    [orbitalSize, orbitalTrayDividers]
+  );
+  const orbitalHasMixedDividers = orbitalSplitCount > 0 && orbitalSplitCount < 4;
+  const setAllOrbitalTrayDividers = (val) => {
+    const safe = orbitalSize === 100 ? 1 : (val >= 2 ? 2 : 1);
+    setOrbitalDividers(safe);
+    setOrbitalTrayDividers([safe, safe, safe, safe]);
+  };
+  const toggleOrbitalTrayDivider = (idx) => {
+    if (orbitalSize === 100) return;
+    setOrbitalTrayDividers((prev) => {
+      const next = [...prev];
+      next[idx] = next[idx] >= 2 ? 1 : 2;
+      const allSplit = next.every((v) => v >= 2);
+      setOrbitalDividers(allSplit ? 2 : 1);
+      return next;
+    });
+  };
   const [orbitalLidText, setOrbitalLidText] = useState('');
   const [orbitalLidFont, setOrbitalLidFont] = useState('Impact');
   const [orbitalPlateColorId, setOrbitalPlateColorId] = useState('petg-black');
@@ -1387,7 +1408,7 @@ export default function App() {
       // 4. ORBITAL MATRIX PRICING (Synced to Product Cost Breakdown + $1.00 Silicone Feet)
       const baseDirect = orbitalSize === 100 ? 36.80 : 69.23;
       const depthAdd = orbitalSize === 100 ? 0 : orbitalDepth === 56 ? 17.23 : orbitalDepth === 42 ? 8.61 : 0;
-      const divAdd = orbitalSize > 100 && orbitalDividers > 1 ? 3.0 : 0;
+      const divAdd = orbitalSize > 100 ? orbitalSplitCount * 0.75 : 0;
       const textAdd = orbitalLidText.trim() !== '' ? 3.0 : 0;
       const directPrice = baseDirect + depthAdd + divAdd + textAdd;
       return isEtsyMode
@@ -2175,8 +2196,13 @@ if (export_part == "full") {
       }
 
     } else if (activeTab === 'orbital') {
+      const effectiveOrbitalTrays = orbitalSize === 100 ? [1, 1, 1, 1] : orbitalTrayDividers;
       if (isFr) {
-        const divLabel = orbitalDividers >= 2 ? 'Divisé (2 bacs)' : 'Ouvert (1 bac)';
+        const divLabel = orbitalHasMixedDividers
+          ? `Personnalisé (${effectiveOrbitalTrays.map((v, i) => `Bac ${i + 1}:${v >= 2 ? 'Divisé' : 'Ouvert'}`).join(', ')})`
+          : orbitalSplitCount === 4
+            ? 'Divisé (2 bacs — tous)'
+            : 'Ouvert (1 bac — tous)';
         spec += `[ 1. SPÉCIFICATIONS ORBITAL MATRIX V2.2 ]\n`;
         spec += `- Format              : ${orbitalTierName} (${orbitalSize}x${orbitalSize} mm | Bac ${orbitalDepth} mm)\n`;
         spec += `- Dimensions totales  : ${orbitalSize} x ${orbitalSize} x ${orbitalTotalHeightMm} mm\n`;
@@ -2189,7 +2215,11 @@ if (export_part == "full") {
         spec += `- Bouton & Inlay      : ${cName(activeOrbitalAccentColor)} (${activeOrbitalAccentColor.hex})\n`;
         spec += `- Texte couvercle     : "${orbitalLidText.trim() || '(Aucun)'}" (${orbitalLidFont})\n`;
       } else {
-        const divLabel = orbitalDividers >= 2 ? 'Split (2-Bin)' : 'Open (1-Bin)';
+        const divLabel = orbitalHasMixedDividers
+          ? `Custom (${effectiveOrbitalTrays.map((v, i) => `Bin ${i + 1}:${v >= 2 ? 'Split' : 'Open'}`).join(', ')})`
+          : orbitalSplitCount === 4
+            ? 'Split (2-Bin — All)'
+            : 'Open (1-Bin — All)';
         spec += `[ 1. ORBITAL MATRIX V2.2 SPECIFICATIONS ]\n`;
         spec += `- Size Tier         : ${orbitalTierName} (${orbitalSize}x${orbitalSize}mm | ${orbitalDepth}mm Bin Depth)\n`;
         spec += `- Assembled Size    : ${orbitalSize} x ${orbitalSize} x ${orbitalTotalHeightMm} mm\n`;
@@ -2745,7 +2775,10 @@ if (export_part == "full") {
   const getOrbitalScadFilename = (mode = scadExportMode) => {
     const cleanCode = designCode || 'ORBITAL-V2';
     const tier = `${orbitalTierName.toUpperCase()}-${orbitalSize}mm-${orbitalDepth}mmD`;
-    return `${cleanCode}_${tier}_${orbitalDividers}Bin_${mode.toUpperCase()}.scad`;
+    const divTag = orbitalHasMixedDividers
+      ? `Bins-${orbitalTrayDividers.join('')}`
+      : `${orbitalSplitCount === 4 ? 2 : 1}Bin`;
+    return `${cleanCode}_${tier}_${divTag}_${mode.toUpperCase()}.scad`;
   };
 
   const generateOrbitalScadFromApp = (mode = scadExportMode) => {
@@ -2754,6 +2787,7 @@ if (export_part == "full") {
       boxSize: orbitalSize,
       binInnerDepth: orbitalDepth,
       trayDividers: orbitalDividers,
+      trayDividersList: orbitalSize === 100 ? [1, 1, 1, 1] : orbitalTrayDividers,
       lidText: orbitalLidText,
       lidFont: orbitalLidFont,
       plateColorHex: activeOrbitalPlateColor.hex,
@@ -2964,10 +2998,12 @@ Date: ${new Date().toISOString()}
       };
 
     } else if (activeTab === 'orbital') {
+      const effectiveOrbitalTrays = orbitalSize === 100 ? [1, 1, 1, 1] : orbitalTrayDividers;
       const orbitalConfig = {
         orbitalSize,
         orbitalDepth,
         orbitalDividers,
+        orbitalTrayDividers: effectiveOrbitalTrays,
         orbitalLidText,
         orbitalLidFont,
         orbitalPlateColorId,
@@ -2978,10 +3014,14 @@ Date: ${new Date().toISOString()}
         accentColorHex: activeOrbitalAccentColor.hex,
       };
 
+      const divDimLabel = orbitalHasMixedDividers
+        ? `Bins ${effectiveOrbitalTrays.join('/')}`
+        : `${orbitalSplitCount === 4 ? 2 : 1}-Bin`;
+
       return {
         ...basePayload,
         presetSelected: `${orbitalTierName} (${orbitalSize}x${orbitalSize}mm, ${orbitalDepth}mm depth)`,
-        dimensionsSummary: `${orbitalSize}x${orbitalSize}x${orbitalTotalHeightMm}mm (${orbitalDepth}mm depth, ${orbitalDividers}-Bin)`,
+        dimensionsSummary: `${orbitalSize}x${orbitalSize}x${orbitalTotalHeightMm}mm (${orbitalDepth}mm depth, ${divDimLabel})`,
         colorsSummary: `Plates: ${activeOrbitalPlateColor.name} / Trays: ${activeOrbitalTrayColor.name} / Knob: ${activeOrbitalAccentColor.name}`,
         configuration: orbitalConfig,
         productionOutput: {
@@ -3306,7 +3346,15 @@ Date: ${new Date().toISOString()}
           const recalledSize = Number(cfg.orbitalSize ?? 180);
           setOrbitalSize(recalledSize);
           setOrbitalDepth(recalledSize === 100 ? 28 : Number(cfg.orbitalDepth ?? 28));
-          setOrbitalDividers(recalledSize === 100 ? 1 : Number(cfg.orbitalDividers ?? 1) >= 2 ? 2 : 1);
+          const recalledDiv = recalledSize === 100 ? 1 : Number(cfg.orbitalDividers ?? 1) >= 2 ? 2 : 1;
+          setOrbitalDividers(recalledDiv);
+          if (recalledSize === 100) {
+            setOrbitalTrayDividers([1, 1, 1, 1]);
+          } else if (Array.isArray(cfg.orbitalTrayDividers) && cfg.orbitalTrayDividers.length === 4) {
+            setOrbitalTrayDividers(cfg.orbitalTrayDividers.map((v) => (Number(v) >= 2 ? 2 : 1)));
+          } else {
+            setOrbitalTrayDividers([recalledDiv, recalledDiv, recalledDiv, recalledDiv]);
+          }
           setOrbitalLidText(cfg.orbitalLidText ?? '');
           if (cfg.orbitalLidFont) setOrbitalLidFont(cfg.orbitalLidFont);
           if (cfg.orbitalPlateColorId) setOrbitalPlateColorId(cfg.orbitalPlateColorId);
@@ -4757,7 +4805,7 @@ Date: ${new Date().toISOString()}
       const vy = basePinY - pyRot;
       const trayRot = Math.atan2(vy, vx);
 
-      const buildSingleTray = () => {
+      const buildSingleTray = (trayDivCount) => {
         const tGroup = new THREE.Group();
         const cx = trayGap / 2 + trayXY / 2;
         const cz = -(trayGap / 2 + trayXY / 2); // OpenSCAD +Y maps to Three.js -Z
@@ -4781,7 +4829,7 @@ Date: ${new Date().toISOString()}
         tGroup.add(wN, wS, wW, wE);
 
         // Optional Internal Fused Divider (Split 2-Bin along X axis, matching OpenSCAD)
-        if (orbitalDividers >= 2) {
+        if (orbitalSize > 100 && trayDivCount >= 2) {
           const d1 = new THREE.Mesh(new THREE.BoxGeometry(trayXY - trayWall * 2, wallH - 1.5, 1.6), trayMat);
           d1.position.set(cx, trayFloor + (wallH - 1.5) / 2, cz);
           tGroup.add(d1);
@@ -4790,7 +4838,7 @@ Date: ${new Date().toISOString()}
         return tGroup;
       };
 
-      [0, 90, 180, 270].forEach((deg) => {
+      [0, 90, 180, 270].forEach((deg, idx) => {
         const quadGroup = new THREE.Group();
         quadGroup.rotation.y = THREE.MathUtils.degToRad(deg);
 
@@ -4798,7 +4846,7 @@ Date: ${new Date().toISOString()}
         pivotGroup.position.set(pxRot, zTrayBot, -pyRot);
         pivotGroup.rotation.y = trayRot;
 
-        const trayMesh = buildSingleTray();
+        const trayMesh = buildSingleTray(orbitalTrayDividers[idx] ?? orbitalDividers);
         trayMesh.position.set(-pivX, 0, pivY);
         pivotGroup.add(trayMesh);
 
@@ -4966,6 +5014,7 @@ Date: ${new Date().toISOString()}
     orbitalSize,
     orbitalDepth,
     orbitalDividers,
+    orbitalTrayDividers,
     orbitalLidText,
     orbitalLidFont,
     activeOrbitalPlateColor,
@@ -5486,7 +5535,16 @@ Date: ${new Date().toISOString()}
                         ) : activeTab === 'orbital' ? (
                           <div className="space-y-0.5 text-[11px] text-[#cbd5e1]">
                             <div>{t('lidTextColon')} <span className="text-white font-semibold">{orbitalLidText.trim() || `(${t('noneWord')})`}</span></div>
-                            <div>{t('orbitalDividersTitle').replace('2. ', '')}: <span className="text-white font-semibold">{orbitalDividers === 2 ? t('split2Bin') : t('open1Bin')}</span></div>
+                            <div>
+                              {t('orbitalDividersTitle').replace('2. ', '')}:{' '}
+                              <span className="text-white font-semibold">
+                                {orbitalHasMixedDividers
+                                  ? `${orbitalSplitCount}/4 ${lang === 'fr' ? 'Divisés' : 'Split'}`
+                                  : orbitalSplitCount === 4
+                                    ? t('split2Bin')
+                                    : t('open1Bin')}
+                              </span>
+                            </div>
                           </div>
                         ) : (
                           <div className="space-y-0.5 text-[11px] text-[#cbd5e1]">
@@ -7031,7 +7089,10 @@ Date: ${new Date().toISOString()}
                             onClick={() => {
                               setOrbitalSize(tier.size);
                               setOrbitalDepth(tier.depth);
-                              if (tier.size === 100) setOrbitalDividers(1);
+                              if (tier.size === 100) {
+                                setOrbitalDividers(1);
+                                setOrbitalTrayDividers([1, 1, 1, 1]);
+                              }
                             }}
                             className={`py-1.5 px-2 rounded border text-left transition-all ${isActive
                               ? 'bg-[#3b1526] border-[#f43f5e] text-[#fecdd3]'
@@ -7047,8 +7108,13 @@ Date: ${new Date().toISOString()}
                   </div>
 
                   <div>
-                    <div className="text-xs font-semibold mb-1.5 text-[#38bdf8]">
-                      {t('orbitalDividersTitle')}
+                    <div className="flex items-center justify-between text-xs font-semibold mb-1.5 text-[#38bdf8]">
+                      <span>{t('orbitalDividersTitle')}</span>
+                      {orbitalHasMixedDividers && (
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#38bdf8]/15 border border-[#38bdf8]/40 text-[#38bdf8]">
+                          {orbitalSplitCount}/4 {lang === 'fr' ? 'Divisés' : 'Split'}
+                        </span>
+                      )}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {[
@@ -7056,15 +7122,16 @@ Date: ${new Date().toISOString()}
                         { val: 2, label: t('split2Bin') },
                       ].map((div) => {
                         const isDisabled = orbitalSize === 100 && div.val > 1;
+                        const isSelected = !orbitalHasMixedDividers && (div.val === 2 ? orbitalSplitCount === 4 : orbitalSplitCount === 0);
                         return (
                           <button
                             key={div.val}
                             type="button"
                             disabled={isDisabled}
-                            onClick={() => !isDisabled && setOrbitalDividers(div.val)}
+                            onClick={() => !isDisabled && setAllOrbitalTrayDividers(div.val)}
                             className={`py-1.5 px-2 rounded border text-[11px] font-bold transition-all ${isDisabled
                               ? 'bg-[#090d16]/50 border-[#1e293b]/50 text-[#475569] cursor-not-allowed'
-                              : orbitalDividers === div.val
+                              : isSelected
                                 ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
                                 : 'bg-[#090d16] border-[#1e293b] text-[#94a3b8] hover:text-white'
                               }`}
@@ -7074,6 +7141,42 @@ Date: ${new Date().toISOString()}
                         );
                       })}
                     </div>
+                    {orbitalSize > 100 && (
+                      <div className="mt-2 p-2 rounded-lg bg-[#090d16]/90 border border-[#1e293b] space-y-1.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748b]">
+                          {lang === 'fr' ? 'Ou choisir par plateau (cliquer pour diviser)' : 'Or customize per tray (tap to split)'}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {[
+                            { idx: 1, num: 2, pos: lang === 'fr' ? 'Arrière-G' : 'Back-L' },
+                            { idx: 0, num: 1, pos: lang === 'fr' ? 'Arrière-D' : 'Back-R' },
+                            { idx: 2, num: 3, pos: lang === 'fr' ? 'Avant-G' : 'Front-L' },
+                            { idx: 3, num: 4, pos: lang === 'fr' ? 'Avant-D' : 'Front-R' },
+                          ].map((tray) => {
+                            const isSplit = (orbitalTrayDividers[tray.idx] ?? 1) >= 2;
+                            return (
+                              <button
+                                key={`orb_tray_${tray.idx}`}
+                                type="button"
+                                onClick={() => toggleOrbitalTrayDivider(tray.idx)}
+                                className={`py-1.5 px-2 rounded border text-left transition-all flex items-center justify-between ${isSplit
+                                  ? 'bg-[#38bdf8]/20 border-[#38bdf8] text-[#38bdf8]'
+                                  : 'bg-[#0f172a] border-[#1e293b] text-[#94a3b8] hover:text-white'
+                                  }`}
+                              >
+                                <span className="text-[10px] font-bold">
+                                  {lang === 'fr' ? `Bac ${tray.num}` : `Bin ${tray.num}`}
+                                  <span className="text-[9px] opacity-70 ml-1">({tray.pos})</span>
+                                </span>
+                                <span className="text-[9px] font-mono font-bold uppercase">
+                                  {isSplit ? (lang === 'fr' ? '2B' : 'Split') : (lang === 'fr' ? '1B' : 'Open')}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     {orbitalSize === 100 && (
                       <p className="text-[10px] text-[#94a3b8] mt-1.5">
                         {t('traceOpenNote')}
