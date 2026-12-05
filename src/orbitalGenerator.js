@@ -9,6 +9,7 @@ export function generateOrbitalSCAD({
     boxSize = 180,          // 100 (Trace) | 180 (Trail / Pursuit / Frontier)
     binInnerDepth = 28.0,   // 28 (Trace/Trail) | 42 (Pursuit) | 56 (Frontier)
     trayDividers = 1,       // 1 (Open) | 2 (Split — 180mm tiers only)
+    trayDividersList = null,// Optional per-tray array of 4 values (1 or 2), e.g. [2, 1, 2, 1]
     lidText = '',           // Optional flush multi-color top lid text
     lidFont = 'Impact',
     plateColorHex = '#222222',
@@ -19,6 +20,16 @@ export function generateOrbitalSCAD({
 } = {}) {
     const knobD = boxSize >= 150 ? 34 : 26;
     const safeDividers = boxSize <= 100 ? 1 : (trayDividers >= 2 ? 2 : 1);
+    const resolvedDividersList = Array.from({ length: 4 }, (_, i) => {
+        if (boxSize <= 100) return 1;
+        const raw = Array.isArray(trayDividersList) && trayDividersList[i] != null ? trayDividersList[i] : safeDividers;
+        return Number(raw) >= 2 ? 2 : 1;
+    });
+    const scadDividersListStr = `[${resolvedDividersList.join(', ')}]`;
+    const allSame = resolvedDividersList.every((v) => v === resolvedDividersList[0]);
+    const divSummary = allSame
+        ? (resolvedDividersList[0] === 1 ? 'Open (1-Bin)' : 'Split (2-Bin)')
+        : `Custom (${resolvedDividersList.map((v, i) => `T${i + 1}:${v}`).join(' / ')})`;
     const tierName =
         boxSize <= 100 ? 'Trace' : binInnerDepth >= 56 ? 'Frontier' : binInnerDepth >= 42 ? 'Pursuit' : 'Trail';
     const cleanText = String(lidText || '').trim().replace(/"/g, '\\"');
@@ -27,7 +38,7 @@ export function generateOrbitalSCAD({
    ORBITAL MATRIX V2.2 - Parametric Field Matrix Edition
    Design Code : ${designCode}
    Size Tier   : ${tierName} (${boxSize} x ${boxSize} mm | Bin Depth: ${binInnerDepth} mm)
-   Dividers    : ${safeDividers === 1 ? 'Open (1-Bin)' : 'Split (2-Bin)'}
+   Dividers    : ${divSummary}
    Export Mode : ${exportPart.toUpperCase()}
    ============================================================ */
 
@@ -40,6 +51,7 @@ explode = 0; // [0:1:25]
 box_size = ${boxSize};
 bin_inner_depth = ${Number(binInnerDepth).toFixed(1)};
 tray_dividers = ${safeDividers}; // [1:Open (1-Bin), 2:Split (2-Bin)]
+tray_dividers_list = ${scadDividersListStr}; // Per-tray divider count [Tray1, Tray2, Tray3, Tray4]
 plate_thick_top = 6.0;
 plate_thick_bot = 8.0;
 corner_chamfer = 5.0;
@@ -297,7 +309,7 @@ module tray_cavity_2d() {
     }
 }
 
-module single_tray() {
+module single_tray(div_count = tray_dividers) {
     c_cut = shaft_d / 2 + 1.2;
     offset_xy = tray_gap / 2;
 
@@ -336,7 +348,7 @@ module single_tray() {
         }
 
         // Optional Internal Fused Divider (Split 2-Bin, embedded 0.4mm into walls & 0.5mm into floor for clean CGAL manifoldness)
-        if (tray_dividers >= 2) {
+        if (div_count >= 2) {
             div_t = 1.6;
             div_h = bin_inner_depth - 1.5;
             mid_xy = offset_xy + tray_xy / 2;
@@ -446,13 +458,14 @@ module show_assembly() {
     vy = base_pin_y - py_rot;
     tray_rot = atan2(vy, vx);
 
-    for (a = [0, 90, 180, 270]) {
+    for (i = [0:3]) {
+        a = i * 90;
         color(tray_color)
         rotate([0, 0, a])
         translate([px_rot, py_rot, z_tray_bot + explode])
         rotate([0, 0, tray_rot])
         translate([-piv_x, -piv_y, 0])
-            single_tray();
+            single_tray(tray_dividers_list[i]);
     }
 
     translate([0, 0, z_lid_bot + explode * 2])
@@ -490,7 +503,7 @@ module show_print_plate() {
     for (i = [0:3]) {
         color(tray_color)
         translate([i * (tray_xy + 8) - half, -(box_size + 10), 0])
-            single_tray();
+            single_tray(tray_dividers_list[i]);
     }
 
     color(accent_color)
