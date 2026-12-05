@@ -2246,9 +2246,15 @@ if (export_part == "full") {
 
     } else if (activeTab === 'orbital') {
       const effectiveOrbitalTrays = orbitalSize === 100 ? [1, 1, 1, 1] : orbitalTrayDividers;
+      const orbitalDisplayOrder = [
+        { idx: 1, num: 1, en: 'Back-L', fr: 'Arr-G' },
+        { idx: 0, num: 2, en: 'Back-R', fr: 'Arr-D' },
+        { idx: 2, num: 3, en: 'Front-L', fr: 'Av-G' },
+        { idx: 3, num: 4, en: 'Front-R', fr: 'Av-D' },
+      ];
       if (isFr) {
         const divLabel = orbitalHasMixedDividers
-          ? `Personnalisé (${effectiveOrbitalTrays.map((v, i) => `Bac ${i + 1}:${v >= 2 ? 'Divisé' : 'Ouvert'}`).join(', ')})`
+          ? `Personnalisé (${orbitalDisplayOrder.map((t) => `Bac ${t.num} ${t.fr}:${effectiveOrbitalTrays[t.idx] >= 2 ? 'Divisé' : 'Ouvert'}`).join(', ')})`
           : orbitalSplitCount === 4
             ? 'Divisé (2 bacs — tous)'
             : 'Ouvert (1 bac — tous)';
@@ -2265,7 +2271,7 @@ if (export_part == "full") {
         spec += `- Texte couvercle     : "${orbitalLidText.trim() || '(Aucun)'}" (${orbitalLidFont})\n`;
       } else {
         const divLabel = orbitalHasMixedDividers
-          ? `Custom (${effectiveOrbitalTrays.map((v, i) => `Bin ${i + 1}:${v >= 2 ? 'Split' : 'Open'}`).join(', ')})`
+          ? `Custom (${orbitalDisplayOrder.map((t) => `Bin ${t.num} ${t.en}:${effectiveOrbitalTrays[t.idx] >= 2 ? 'Split' : 'Open'}`).join(', ')})`
           : orbitalSplitCount === 4
             ? 'Split (2-Bin — All)'
             : 'Open (1-Bin — All)';
@@ -7209,8 +7215,8 @@ Date: ${new Date().toISOString()}
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
                           {[
-                            { idx: 1, num: 2, pos: lang === 'fr' ? 'Arrière-G' : 'Back-L' },
-                            { idx: 0, num: 1, pos: lang === 'fr' ? 'Arrière-D' : 'Back-R' },
+                            { idx: 1, num: 1, pos: lang === 'fr' ? 'Arrière-G' : 'Back-L' },
+                            { idx: 0, num: 2, pos: lang === 'fr' ? 'Arrière-D' : 'Back-R' },
                             { idx: 2, num: 3, pos: lang === 'fr' ? 'Avant-G' : 'Front-L' },
                             { idx: 3, num: 4, pos: lang === 'fr' ? 'Avant-D' : 'Front-R' },
                           ].map((tray) => {
