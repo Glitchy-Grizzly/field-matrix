@@ -7426,6 +7426,18 @@ Date: ${new Date().toISOString()}
               })`
               : `${t('reviewCheckout')} ($${calculatePrice().toFixed(2)})`}
           </button>
+          <div className="flex items-center justify-center gap-2 pt-0.5 text-[10px] text-[#64748b]">
+            <span>© {new Date().getFullYear()} Field Matrix</span>
+            <span>•</span>
+            <a
+              href="https://www.field-matrix.ca/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[#38bdf8] underline underline-offset-2 transition-colors"
+            >
+              {lang === 'fr' ? 'Politique de confidentialité' : 'Privacy Policy'}
+            </a>
+          </div>
         </div>
       </aside>
 
