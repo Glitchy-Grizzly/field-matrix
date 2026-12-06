@@ -12,7 +12,7 @@ if (!admin.apps.length) {
 }
 
 const db = admin.firestore();
-const SQUARE_LOCATION_ID = "L0AEGY4GZYTDR";
+const SQUARE_LOCATION_ID = "LENVCC0FZVV07";
 
 const ALLOWED_ORIGINS = [
   "https://shop.field-matrix.ca",
