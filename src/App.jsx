@@ -5789,7 +5789,27 @@ Date: ${new Date().toISOString()}
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col items-end gap-2">
+                <div className="flex flex-col items-end gap-2 w-full sm:w-auto">
+                  {/* Direct Shipping Notice (Matches Square createCheckoutLink exactly) */}
+                  {(() => {
+                    const qtyForShipping = cart.length > 0 ? cart.reduce((s, it) => s + (it.quantity || 1), 0) : 1;
+                    const shippingTotal = (13.95 + Math.max(0, qtyForShipping - 1) * 3.50).toFixed(2);
+                    return (
+                      <div className="flex items-center justify-between gap-3 w-full px-3 py-1.5 rounded-lg bg-[#0b1120] border border-[#1e293b] text-[11px] text-[#cbd5e1]">
+                        <span className="text-[#94a3b8]">
+                          {lang === 'fr'
+                            ? 'Livraison Canada (Provinces seulement) :'
+                            : 'Canada Shipping (Provinces Only):'}
+                        </span>
+                        <span className="font-mono font-bold text-[#38bdf8] shrink-0">
+                          {lang === 'fr'
+                            ? `${shippingTotal.replace('.', ',')} $ CAD (+3,50 $/supp.)`
+                            : `$${shippingTotal} CAD (+$3.50/extra)`}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
                   {/* Mini Cart Summary Pills (shows when 1 or more items are in the cart) */}
                   {cart.length > 0 && (
                     <div className="flex flex-wrap items-center justify-end gap-1.5 bg-slate-900/90 border border-slate-700 px-3 py-1.5 rounded-lg text-xs text-slate-200 shadow-md">
