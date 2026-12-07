@@ -53,7 +53,7 @@ bin_inner_depth = ${Number(binInnerDepth).toFixed(1)};
 tray_dividers = ${safeDividers}; // [1:Open (1-Bin), 2:Split (2-Bin)]
 tray_dividers_list = ${scadDividersListStr}; // Per-tray divider count [Tray1, Tray2, Tray3, Tray4]
 plate_thick_top = 6.0;
-plate_thick_bot = 8.0;
+plate_thick_bot = 10.0; // V2.3: 5.2mm tall cylindrical center bearing (zero lid wobble on 180mm tiers!)
 corner_chamfer = 5.0;
 tray_wall = 2.6;
 
@@ -117,8 +117,9 @@ z_lid_bot  = z_tray_bot + tray_height + z_clear;
 shaft_main_len = tray_height + 2 * z_clear;
 
 cap_recess_d = 22.0;
-cap_recess_h = 3.2;
-z_clip_top = cap_recess_h + (cap_recess_d - clip_od) / 2;
+cap_recess_h = 3.0;
+clip_pocket_d = 18.4; // Clears 17.5mm C-clip OD with 0.45mm radial margin
+z_clip_top = 4.8;     // Dead-flat horizontal C-clip thrust shelf (leaves 5.2mm solid cylindrical bearing above!)
 
 // ============================================================
 // MAIN DISPATCHER
@@ -205,15 +206,17 @@ module bottom_base() {
                 }
             }
         }
+        // V2.3 Tight 5.2mm-tall cylindrical bearing bore (+0.20mm diametral clearance for zero seesaw rocking)
         translate([0, 0, -1])
-            cylinder(d = shaft_stub_d + 0.35, h = plate_thick_bot + 2);
+            cylinder(d = shaft_stub_d + 0.20, h = plate_thick_bot + 2);
+        // Bottom snap-cap recess
         translate([0, 0, -0.01])
             cylinder(d = cap_recess_d, h = cap_recess_h + 0.02);
         translate([cap_recess_d / 2 - 1.0, -2.5, -0.01])
             cube([3.5, 5.0, 1.8]);
+        // Flat-ceiling C-clip thrust pocket (Z = 3.0..4.8; 2.1mm radial step bridges cleanly without supports, zero wedge slack!)
         translate([0, 0, cap_recess_h - 0.01])
-            cylinder(d1 = cap_recess_d, d2 = shaft_stub_d + 0.35,
-                     h = (cap_recess_d - (shaft_stub_d + 0.35)) / 2);
+            cylinder(d = clip_pocket_d, h = (z_clip_top - cap_recess_h) + 0.01);
         if (use_silicone_pads) {
             for (a = [0, 90, 180, 270]) {
                 rotate([0, 0, a])
@@ -228,9 +231,9 @@ module bottom_base() {
 // 2. TOP LID
 // ============================================================
 module top_lid() {
-    // Extends into bottom_cap's 18.6mm hollow interior (stops 0.4mm above cap's 1.4mm solid face)
+    // Extends into bottom_cap's hollow interior (stops 0.2mm above cap's 1.4mm solid face)
     // leaving a solid support-free 45-deg flared retaining flange below the C-clip groove
-    stub_len = plate_thick_bot - 1.8;
+    stub_len = plate_thick_bot - 1.6;
 
     difference() {
         union() {
@@ -251,7 +254,7 @@ module top_lid() {
 
         // C-clip retaining groove with support-free 45-deg lower transition cone (prints inverted)
         groove_from_base_top = plate_thick_bot - z_clip_top;
-        groove_h = clip_thick + 0.15;
+        groove_h = clip_thick + 0.10; // Snug 0.10mm axial clearance against flat thrust shelf
         groove_z = -(shaft_main_len + groove_from_base_top + groove_h);
         chamf_h = (shaft_stub_d - clip_groove_d) / 2; // 1.5mm -> exact 45-deg self-supporting cone
         difference() {
