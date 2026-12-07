@@ -667,6 +667,9 @@ export default function App() {
   // <------------------------------------>
 
   const [recallCode, setRecallCode] = useState('');
+  const [filamentStock, setFilamentStock] = useState({}); // { [colorId]: 'in_stock' | 'backorder' | 'sold_out' }
+  const [backorderEta, setBackorderEta] = useState('3–5 business days');
+  const [stockSaving, setStockSaving] = useState(false);
   const [statusBanner, setStatusBanner] = useState(null);
   const [modalTab, setModalTab] = useState('spec'); // 'spec' | 'scad'
   const [scadExportMode, setScadExportMode] = useState('full'); // 'full' | 'box_only' | 'text_only' | 'hinge' | 'latch'
@@ -3318,6 +3321,183 @@ Date: ${new Date().toISOString()}
     }
   };
 
+  // Load live filament stock status from Firestore on mount
+  useEffect(() => {
+    if (!db) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (auth && !auth.currentUser) {
+          await signInAnonymously(auth).catch(() => { });
+        }
+        const snap = await getDoc(doc(db, FIRESTORE_COLLECTION, '_FILAMENT_STOCK'));
+        if (!cancelled && snap.exists()) {
+          const d = snap.data();
+          if (d?.statuses && typeof d.statuses === 'object') setFilamentStock(d.statuses);
+          if (typeof d?.backorderEta === 'string' && d.backorderEta.trim()) setBackorderEta(d.backorderEta.trim());
+        }
+      } catch (e) {
+        console.warn('Filament stock load skipped:', e.message);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Auto-fallback if any currently selected color is marked sold_out
+  useEffect(() => {
+    const firstAvail =
+      BAMBU_PETG_COLORS.find((c) => (filamentStock[c.id] || 'in_stock') === 'in_stock') ||
+      BAMBU_PETG_COLORS.find((c) => (filamentStock[c.id] || 'in_stock') !== 'sold_out') ||
+      BAMBU_PETG_COLORS[0];
+    if (!firstAvail) return;
+    const isSoldOut = (id) => filamentStock[id] === 'sold_out';
+    if (isSoldOut(casingColorId)) setCasingColorId(firstAvail.id);
+    if (isSoldOut(drawerColorId)) setDrawerColorId(firstAvail.id);
+    if (isSoldOut(benchLatchColorId)) setBenchLatchColorId(firstAvail.id);
+    if (isSoldOut(ammoBaseColorId)) setAmmoBaseColorId(firstAvail.id);
+    if (isSoldOut(ammoLidColorId)) setAmmoLidColorId(firstAvail.id);
+    if (isSoldOut(ammoTrayColorId)) setAmmoTrayColorId(firstAvail.id);
+    if (isSoldOut(ammoLatchColorId)) setAmmoLatchColorId(firstAvail.id);
+    if (isSoldOut(cargoBoxColorId)) setCargoBoxColorId(firstAvail.id);
+    if (isSoldOut(cargoTextColorId)) setCargoTextColorId(firstAvail.id);
+    if (isSoldOut(cargoLatchColorId)) setCargoLatchColorId(firstAvail.id);
+    if (isSoldOut(orbitalPlateColorId)) setOrbitalPlateColorId(firstAvail.id);
+    if (isSoldOut(orbitalTrayColorId)) setOrbitalTrayColorId(firstAvail.id);
+    if (isSoldOut(orbitalAccentColorId)) setOrbitalAccentColorId(firstAvail.id);
+  }, [
+    filamentStock,
+    casingColorId, drawerColorId, benchLatchColorId,
+    ammoBaseColorId, ammoLidColorId, ammoTrayColorId, ammoLatchColorId,
+    cargoBoxColorId, cargoTextColorId, cargoLatchColorId,
+    orbitalPlateColorId, orbitalTrayColorId, orbitalAccentColorId,
+  ]);
+
+  const cycleFilamentStock = (colorId) => {
+    setFilamentStock((prev) => {
+      const cur = prev[colorId] || 'in_stock';
+      const next = cur === 'in_stock' ? 'backorder' : cur === 'backorder' ? 'sold_out' : 'in_stock';
+      const updated = { ...prev };
+      if (next === 'in_stock') delete updated[colorId];
+      else updated[colorId] = next;
+      return updated;
+    });
+  };
+
+  const handleSaveFilamentStock = async () => {
+    if (!db) {
+      setStatusBanner({ type: 'error', text: 'Firebase is not configured.' });
+      return;
+    }
+    try {
+      setStockSaving(true);
+      if (auth && !auth.currentUser) {
+        await signInAnonymously(auth).catch(() => { });
+      }
+      await setDoc(doc(db, FIRESTORE_COLLECTION, '_FILAMENT_STOCK'), {
+        statuses: filamentStock,
+        backorderEta: backorderEta.trim() || '3–5 business days',
+        updatedAt: serverTimestamp(),
+      });
+      setStatusBanner({ type: 'success', text: 'Filament stock status saved live!' });
+    } catch (err) {
+      setStatusBanner({ type: 'error', text: `Failed to save filament stock: ${err.message}` });
+    } finally {
+      setStockSaving(false);
+    }
+  };
+
+  const getActiveBackorderedColors = () => {
+    const activeColors =
+      activeTab === 'bench'
+        ? [activeCasingColor, ...(tiers > 0 ? [activeDrawerColor] : []), activeBenchLatchColor]
+        : activeTab === 'ammo'
+          ? [activeAmmoBaseColor, activeAmmoLidColor, activeAmmoTrayColor, activeAmmoLatchColor]
+          : activeTab === 'orbital'
+            ? [activeOrbitalPlateColor, activeOrbitalTrayColor, activeOrbitalAccentColor]
+            : [activeCargoBoxColor, activeCargoTextColor, activeCargoLatchColor];
+    const seen = new Set();
+    return activeColors.filter((c) => {
+      if (!c || seen.has(c.id)) return false;
+      seen.add(c.id);
+      return filamentStock[c.id] === 'backorder';
+    });
+  };
+
+  const renderPetgSwatchGrid = (prefix, selectedId, onSelect) => {
+    const backorderedActive = getActiveBackorderedColors();
+    return (
+      <>
+        <div className="grid grid-cols-5 gap-1.5">
+          {BAMBU_PETG_COLORS.map((col) => {
+            const st = filamentStock[col.id] || 'in_stock';
+            const isSoldOut = st === 'sold_out';
+            const isBackorder = st === 'backorder';
+            const tooltip = isSoldOut
+              ? (lang === 'fr' ? `${colorName(col)} — Temporairement épuisé` : `${colorName(col)} — Temporarily Sold Out`)
+              : isBackorder
+                ? (lang === 'fr' ? `${colorName(col)} — Réapprovisionnement (+${backorderEta})` : `${colorName(col)} — Restocking (+${backorderEta})`)
+                : colorName(col);
+            return (
+              <button
+                key={`${prefix}_${col.id}`}
+                type="button"
+                disabled={isSoldOut}
+                title={tooltip}
+                onClick={() => !isSoldOut && onSelect(col.id)}
+                className={`group relative p-1 rounded border flex flex-col items-center gap-1 transition-colors ${isSoldOut
+                  ? 'opacity-40 cursor-not-allowed border-[#1e293b] bg-[#0b0f19]'
+                  : selectedId === col.id
+                    ? 'border-[#f43f5e] bg-[#3b1526]/60'
+                    : isBackorder
+                      ? 'border-amber-500/50 bg-[#151e31] hover:border-amber-400'
+                      : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
+                  }`}
+              >
+                <span
+                  className="relative w-full h-3.5 rounded-sm overflow-hidden"
+                  style={{ backgroundColor: col.hex }}
+                >
+                  {isSoldOut && (
+                    <span className="absolute inset-0 bg-black/45 flex items-center justify-center text-[9px] font-black text-rose-400">
+                      ✕
+                    </span>
+                  )}
+                  {isBackorder && (
+                    <span
+                      className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-400 border border-[#0b0f19] shadow"
+                      aria-label="Backorder"
+                    />
+                  )}
+                </span>
+                <span className={`text-[9px] truncate w-full text-center ${isSoldOut ? 'line-through text-[#64748b]' : ''}`}>
+                  {colorName(col)}
+                </span>
+                {(isSoldOut || isBackorder) && (
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute -top-7 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap px-1.5 py-0.5 rounded bg-[#090d16] border border-[#334155] text-[9px] font-semibold shadow-lg text-white">
+                    {isSoldOut
+                      ? (lang === 'fr' ? 'Épuisé' : 'Sold Out')
+                      : (lang === 'fr' ? `En commande (+${backorderEta})` : `Backorder (+${backorderEta})`)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {backorderedActive.length > 0 && (
+          <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/40 text-[10px] text-amber-200 leading-snug">
+            <span className="font-bold text-amber-300">
+              {lang === 'fr' ? '⏳ Réapprovisionnement :' : '⏳ Restocking Notice:'}
+            </span>{' '}
+            {backorderedActive.map((c) => colorName(c)).join(', ')}{' '}
+            {lang === 'fr'
+              ? `est en commande — prévoir ~${backorderEta} de délai supplémentaire.`
+              : `is on order — adds ~${backorderEta} to turnaround.`}
+          </div>
+        )}
+      </>
+    );
+  };
+
   const handleAdminRecall = async () => {
     if (!recallCode.trim() || !db) {
       setStatusBanner({
@@ -5152,7 +5332,7 @@ Date: ${new Date().toISOString()}
       {/* ADMIN ORDER RECALL & CHANNEL SWITCHER MODAL */}
       {adminMode && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111827] border border-[#38bdf8]/40 rounded-xl max-w-md w-full p-5 shadow-2xl space-y-4">
+          <div className="bg-[#111827] border border-[#38bdf8]/40 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-[#1e293b] pb-3">
               <div className="flex items-center gap-2 text-[#38bdf8] font-bold text-sm">
                 <Lock size={16} />
@@ -5310,6 +5490,67 @@ Date: ${new Date().toISOString()}
                       </div>
                     </div>
                   )}
+                </div>
+
+                {/* FILAMENT STOCK MANAGER (3-STATE LIVE FIRESTORE CONTROL) */}
+                <div className="p-3 rounded-lg bg-[#0b0f19] border border-[#1e293b] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#38bdf8] uppercase tracking-wider">
+                      Filament Stock (Click to Cycle)
+                    </span>
+                    <div className="flex items-center gap-2 text-[9px] text-[#94a3b8]">
+                      <span className="text-emerald-400">● In Stock</span>
+                      <span className="text-amber-400">● Backorder</span>
+                      <span className="text-rose-400">✕ Sold Out</span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {BAMBU_PETG_COLORS.map((col) => {
+                      const st = filamentStock[col.id] || 'in_stock';
+                      return (
+                        <button
+                          key={`adm_stk_${col.id}`}
+                          type="button"
+                          onClick={() => cycleFilamentStock(col.id)}
+                          className={`px-2 py-1 rounded border text-[10px] font-semibold flex items-center justify-between gap-1 transition-all ${st === 'sold_out'
+                            ? 'bg-rose-950/60 border-rose-500/70 text-rose-200'
+                            : st === 'backorder'
+                              ? 'bg-amber-950/60 border-amber-500/70 text-amber-200'
+                              : 'bg-[#151e31] border-[#1e293b] text-[#cbd5e1] hover:border-slate-500'
+                            }`}
+                        >
+                          <span className="flex items-center gap-1.5 truncate">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0"
+                              style={{ backgroundColor: col.hex }}
+                            />
+                            <span className="truncate">{col.name}</span>
+                          </span>
+                          <span className="text-[9px] font-mono shrink-0">
+                            {st === 'sold_out' ? 'OUT' : st === 'backorder' ? 'BO' : 'OK'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={backorderEta}
+                      onChange={(e) => setBackorderEta(e.target.value)}
+                      placeholder="3–5 business days"
+                      className="flex-1 bg-[#111827] border border-[#1e293b] rounded px-2.5 py-1.5 text-[11px] text-white"
+                      title="Backorder ETA shown to customers"
+                    />
+                    <button
+                      type="button"
+                      disabled={stockSaving}
+                      onClick={handleSaveFilamentStock}
+                      className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] font-bold shrink-0"
+                    >
+                      {stockSaving ? 'Saving...' : 'Save Stock'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -5628,24 +5869,43 @@ Date: ${new Date().toISOString()}
                         {t('selectedPetgColors')}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {colorChips.map((chip) => (
-                          <div
-                            key={chip.label}
-                            className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#0b0f19] border border-[#1e293b]"
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
-                              style={{ backgroundColor: chip.color?.hex }}
-                            />
-                            <div>
-                              <div className="text-[9px] text-[#94a3b8] leading-none">{chip.label}</div>
-                              <div className="text-[11px] font-semibold text-white leading-tight mt-0.5">
-                                {colorName(chip.color)}
+                        {colorChips.map((chip) => {
+                          const isBo = chip.color && filamentStock[chip.color.id] === 'backorder';
+                          return (
+                            <div
+                              key={chip.label}
+                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#0b0f19] border ${isBo ? 'border-amber-500/60' : 'border-[#1e293b]'}`}
+                            >
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
+                                style={{ backgroundColor: chip.color?.hex }}
+                              />
+                              <div>
+                                <div className="text-[9px] text-[#94a3b8] leading-none">{chip.label}</div>
+                                <div className="text-[11px] font-semibold text-white leading-tight mt-0.5 flex items-center gap-1">
+                                  {colorName(chip.color)}
+                                  {isBo && (
+                                    <span className="text-[9px] font-mono px-1 rounded bg-amber-500/20 text-amber-300">
+                                      {lang === 'fr' ? 'En cmd' : 'Restocking'}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
+                      {getActiveBackorderedColors().length > 0 && (
+                        <div className="mt-2.5 px-2.5 py-1.5 rounded-md bg-amber-500/10 border border-amber-500/40 text-[11px] text-amber-200">
+                          <span className="font-bold text-amber-300">
+                            {lang === 'fr' ? '⏳ Délai de réapprovisionnement :' : '⏳ Restocking Lead Time:'}
+                          </span>{' '}
+                          {getActiveBackorderedColors().map((c) => colorName(c)).join(', ')}{' '}
+                          {lang === 'fr'
+                            ? `est présentement en commande — prévoir ~${backorderEta} supplémentaires avant l'expédition.`
+                            : `is currently on order — please allow ~${backorderEta} extra before shipping.`}
+                        </div>
+                      )}
                     </div>
 
                     {/* Bench Drawer Labels & Grids Quick-Check */}
@@ -6426,27 +6686,7 @@ Date: ${new Date().toISOString()}
                       </div>
 
                       {/* Shared 13-Color PETG Swatch Grid */}
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {BAMBU_PETG_COLORS.map((col) => (
-                          <button
-                            key={`${activeTabObj.id}_${col.id}`}
-                            type="button"
-                            onClick={() => activeTabObj.onSelect(col.id)}
-                            className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeTabObj.selectedId === col.id
-                              ? 'border-[#f43f5e] bg-[#3b1526]/60'
-                              : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
-                              }`}
-                          >
-                            <span
-                              className="w-full h-3.5 rounded-sm"
-                              style={{ backgroundColor: col.hex }}
-                            />
-                            <span className="text-[9px] truncate w-full text-center">
-                              {colorName(col)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
+                      {renderPetgSwatchGrid(activeTabObj.id, activeTabObj.selectedId, activeTabObj.onSelect)}
                     </div>
                   );
                 })()}
@@ -6764,27 +7004,7 @@ Date: ${new Date().toISOString()}
                       </div>
 
                       {/* Shared 13-Color PETG Swatch Grid */}
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {BAMBU_PETG_COLORS.map((col) => (
-                          <button
-                            key={`ammo_${activeAmmoTabObj.id}_${col.id}`}
-                            type="button"
-                            onClick={() => activeAmmoTabObj.onSelect(col.id)}
-                            className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeAmmoTabObj.selectedId === col.id
-                              ? 'border-[#f43f5e] bg-[#3b1526]/60'
-                              : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
-                              }`}
-                          >
-                            <span
-                              className="w-full h-3.5 rounded-sm"
-                              style={{ backgroundColor: col.hex }}
-                            />
-                            <span className="text-[9px] truncate w-full text-center">
-                              {colorName(col)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
+                      {renderPetgSwatchGrid(`ammo_${activeAmmoTabObj.id}`, activeAmmoTabObj.selectedId, activeAmmoTabObj.onSelect)}
                     </div>
                   );
                 })()}
@@ -7123,27 +7343,7 @@ Date: ${new Date().toISOString()}
                       </div>
 
                       {/* Shared 13-Color PETG Swatch Grid */}
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {BAMBU_PETG_COLORS.map((col) => (
-                          <button
-                            key={`cargo_${activeCargoTabObj.id}_${col.id}`}
-                            type="button"
-                            onClick={() => activeCargoTabObj.onSelect(col.id)}
-                            className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeCargoTabObj.selectedId === col.id
-                              ? 'border-[#f43f5e] bg-[#3b1526]/60'
-                              : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
-                              }`}
-                          >
-                            <span
-                              className="w-full h-3.5 rounded-sm"
-                              style={{ backgroundColor: col.hex }}
-                            />
-                            <span className="text-[9px] truncate w-full text-center">
-                              {colorName(col)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
+                      {renderPetgSwatchGrid(`cargo_${activeCargoTabObj.id}`, activeCargoTabObj.selectedId, activeCargoTabObj.onSelect)}
                     </div>
                   );
                 })()}
@@ -7305,22 +7505,7 @@ Date: ${new Date().toISOString()}
                             </button>
                           ))}
                         </div>
-                        <div className="grid grid-cols-5 gap-1.5">
-                          {BAMBU_PETG_COLORS.map((col) => (
-                            <button
-                              key={`orb_${activeObj.id}_${col.id}`}
-                              type="button"
-                              onClick={() => activeObj.onSelect(col.id)}
-                              className={`p-1 rounded border flex flex-col items-center gap-1 transition-colors ${activeObj.selectedId === col.id
-                                ? 'border-[#f43f5e] bg-[#3b1526]/60'
-                                : 'border-[#1e293b] bg-[#151e31] hover:border-slate-600'
-                                }`}
-                            >
-                              <span className="w-full h-3.5 rounded-sm" style={{ backgroundColor: col.hex }} />
-                              <span className="text-[9px] truncate w-full text-center">{colorName(col)}</span>
-                            </button>
-                          ))}
-                        </div>
+                        {renderPetgSwatchGrid(`orb_${activeObj.id}`, activeObj.selectedId, activeObj.onSelect)}
                       </div>
                     );
                   })()}
