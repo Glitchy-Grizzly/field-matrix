@@ -1096,8 +1096,8 @@ export default function App() {
     () => BAMBU_PETG_COLORS.find((c) => c.id === orbitalAccentColorId) || BAMBU_PETG_COLORS[0],
     [orbitalAccentColorId]
   );
-  // Top (6) + Bot (8) + Clearances (0.7) + Floor (6.3) + Bin Depth = Depth + 21.0 mm
-  const orbitalTotalHeightMm = Number((orbitalDepth + 21.0).toFixed(1));
+  // Top (6) + Bot (10) + Clearances (0.2) + Floor (6.8) + Bin Depth = Depth + 23.0 mm
+  const orbitalTotalHeightMm = Number((orbitalDepth + 23.0).toFixed(1));
   const orbitalTierName =
     orbitalSize === 100
       ? 'Trace'
@@ -4994,7 +4994,7 @@ Date: ${new Date().toISOString()}
       const size = orbitalSize;
       const half = size / 2;
       const chamf = 5.0;
-      const plateBotH = 8.0;
+      const plateBotH = 10.0;
       const plateTopH = 6.0;
       const zClear = 0.35;
       const trayFloor = 6.3;
