@@ -200,7 +200,7 @@ const PRODUCT_CATALOG = {
     codePrefix: 'BENCH-',
     name: 'The Bench Matrix',
     subtitle: 'Modular V-Rail Workbench System',
-    etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
+    etsyUrl: 'https://www.etsy.com/ca/listing/4631669934/custom-modular-workbench-drawer',
     hasOpenScadGenerator: true
   },
   cargo: {
@@ -230,7 +230,7 @@ const PRODUCT_CATALOG = {
     codePrefix: 'ORBITAL-',
     name: 'The Orbital Matrix',
     subtitle: '4-Tray Swing-Out Storage Box',
-    etsyUrl: 'https://www.etsy.com/shop/FieldMatrix3D',
+    etsyUrl: 'https://www.etsy.com/ca/listing/4635259173/orbital-matrix-rotary-edc-organizer',
     hasOpenScadGenerator: true
   }
 };
