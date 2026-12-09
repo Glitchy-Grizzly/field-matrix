@@ -190,6 +190,22 @@ module lid_inlay_3d() {
     }
 }
 
+// Reusable Field Matrix Hex-F Emblem (2D, pointy-top hexagon, >= 2 perimeters on 0.4mm nozzle)
+module fm_hex_f_2d(s = 12) {
+    r = s / 2;
+    ring_w = max(0.85, s * 0.085);
+    difference() {
+        rotate([0, 0, 30]) circle(r = r, $fn = 6);
+        rotate([0, 0, 30]) circle(r = r - ring_w, $fn = 6);
+    }
+    scale([s / 20, s / 20])
+    polygon(points = [
+        [-3.4, -5.6], [-1.0, -5.6], [-1.0, -1.1], [3.2, -1.1],
+        [3.8,  1.2], [-1.0,  1.2], [-1.0,  3.3], [4.6,  3.3],
+        [5.4,  5.6], [-3.4,  5.6]
+    ]);
+}
+
 // ============================================================
 // 1. BOTTOM BASE
 // ============================================================
@@ -224,6 +240,13 @@ module bottom_base() {
                     cylinder(d = pad_d, h = pad_depth + 0.02);
             }
         }
+        // Subtle 0.5mm debossed FIELD-MATRIX.CA brand mark on underside (mirrored for bottom-up reading, zero supports)
+        brand_y = -(half * 0.56);
+        brand_sz = box_size >= 150 ? 4.6 : 3.2;
+        translate([0, brand_y, -0.05])
+            linear_extrude(0.55)
+            mirror([1, 0, 0])
+            text("FIELD-MATRIX.CA", size = brand_sz, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
     }
 }
 
@@ -422,28 +445,35 @@ module bottom_cap() {
     face_h = 1.4;
     ring_h = cap_recess_h - face_h;
 
-    union() {
-        cylinder(d1 = face_d - 0.6, d2 = face_d, h = 0.3);
-        translate([0, 0, 0.3])
-            cylinder(d = face_d, h = face_h - 0.3);
+    difference() {
+        union() {
+            cylinder(d1 = face_d - 0.6, d2 = face_d, h = 0.3);
+            translate([0, 0, 0.3])
+                cylinder(d = face_d, h = face_h - 0.3);
 
-        translate([0, 0, face_h])
-        difference() {
-            union() {
-                cylinder(d = cap_recess_d - 0.15, h = ring_h - 0.5);
-                translate([0, 0, ring_h - 0.7])
-                    cylinder(d1 = cap_recess_d - 0.15, d2 = cap_recess_d + 0.15, h = 0.25);
-                translate([0, 0, ring_h - 0.45])
-                    cylinder(d1 = cap_recess_d + 0.15, d2 = cap_recess_d - 0.75, h = 0.45);
-            }
-            translate([0, 0, -0.5])
-                cylinder(d = cap_recess_d - 3.4, h = ring_h + 1.0);
-            for (a = [0, 90]) {
-                rotate([0, 0, a])
-                translate([-cap_recess_d, -1.0, -0.5])
-                    cube([cap_recess_d * 2, 2.0, ring_h + 1.0]);
+            translate([0, 0, face_h])
+            difference() {
+                union() {
+                    cylinder(d = cap_recess_d - 0.15, h = ring_h - 0.5);
+                    translate([0, 0, ring_h - 0.7])
+                        cylinder(d1 = cap_recess_d - 0.15, d2 = cap_recess_d + 0.15, h = 0.25);
+                    translate([0, 0, ring_h - 0.45])
+                        cylinder(d1 = cap_recess_d + 0.15, d2 = cap_recess_d - 0.75, h = 0.45);
+                }
+                translate([0, 0, -0.5])
+                    cylinder(d = cap_recess_d - 3.4, h = ring_h + 1.0);
+                for (a = [0, 90]) {
+                    rotate([0, 0, a])
+                    translate([-cap_recess_d, -1.0, -0.5])
+                        cube([cap_recess_d * 2, 2.0, ring_h + 1.0]);
+                }
             }
         }
+        // Signature Hex-F Emblem debossed 0.45mm into bottom cap face (0.95mm solid PETG remaining, zero supports)
+        translate([0, 0, -0.05])
+            linear_extrude(0.50)
+            mirror([1, 0, 0])
+            fm_hex_f_2d(11.5);
     }
 }
 

@@ -1526,6 +1526,32 @@ base_relief_d = 11.6;    // Relief pocket in base inner floor (clears tray silic
 base_relief_depth = 1.6; // 0.6mm open clearance so tray magnets sit 100% flush
 ext_pad_depth = 1.0;     // Exterior case bottom silicone pad dimple (same as Orbital/Bench)
 
+// Reusable Field Matrix Hex-F + FIELD-MATRIX.CA Underside Brand Stamp (0.5mm deboss, zero supports)
+module fm_hex_f_2d(s = 12) {
+    r = s / 2;
+    ring_w = max(0.85, s * 0.085);
+    difference() {
+        rotate([0, 0, 30]) circle(r = r, $fn = 6);
+        rotate([0, 0, 30]) circle(r = r - ring_w, $fn = 6);
+    }
+    scale([s / 20, s / 20])
+    polygon(points = [
+        [-3.4, -5.6], [-1.0, -5.6], [-1.0, -1.1], [3.2, -1.1],
+        [3.8,  1.2], [-1.0,  1.2], [-1.0,  3.3], [4.6,  3.3],
+        [5.4,  5.6], [-3.4,  5.6]
+    ]);
+}
+
+module fm_brand_underside_2d(w, d) {
+    if (w >= 82 && d >= 50) {
+        translate([0, 3.6]) fm_hex_f_2d(12);
+        translate([0, -5.6])
+            text("FIELD-MATRIX.CA", size = 3.8, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
+    } else {
+        fm_hex_f_2d(11);
+    }
+}
+
 // --- 1. STANDING BALLISTIC TRAY (WITH 8x3MM MAGNET FEET) ---
 module ballistic_tray() {
     union() {
@@ -1824,6 +1850,12 @@ module base_shell() {
                 }
             }
         }
+
+        // Subtle 0.5mm debossed Hex-F + FIELD-MATRIX.CA brand mark on underside (mirrored for bottom-up reading)
+        translate([0, 0, -0.05])
+            linear_extrude(0.55)
+            mirror([1, 0, 0])
+            fm_brand_underside_2d(shell_w, shell_d);
     } // Closes difference()
 } // Closes module base_shell()
 
@@ -2381,6 +2413,32 @@ box_text_2 = "${cleanLine2}";
 font_style = "${cargoFont}:style=Bold";
 enable_lid_border = ${cargoBorder ? 'true' : 'false'};
 
+// Reusable Field Matrix Hex-F + FIELD-MATRIX.CA Underside Brand Stamp (0.5mm deboss, zero supports)
+module fm_hex_f_2d(s = 12) {
+    r = s / 2;
+    ring_w = max(0.85, s * 0.085);
+    difference() {
+        rotate([0, 0, 30]) circle(r = r, $fn = 6);
+        rotate([0, 0, 30]) circle(r = r - ring_w, $fn = 6);
+    }
+    scale([s / 20, s / 20])
+    polygon(points = [
+        [-3.4, -5.6], [-1.0, -5.6], [-1.0, -1.1], [3.2, -1.1],
+        [3.8,  1.2], [-1.0,  1.2], [-1.0,  3.3], [4.6,  3.3],
+        [5.4,  5.6], [-3.4,  5.6]
+    ]);
+}
+
+module fm_brand_underside_2d(w, d) {
+    if (w >= 82 && d >= 50) {
+        translate([0, 3.6]) fm_hex_f_2d(12);
+        translate([0, -5.6])
+            text("FIELD-MATRIX.CA", size = 3.8, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
+    } else {
+        fm_hex_f_2d(11);
+    }
+}
+
 // --- 1. ARMORED BASE SHELL (WITH COMPARTMENT GRID) ---
 module base_shell() {
     hinge_r = 4.2;
@@ -2490,6 +2548,12 @@ module base_shell() {
             rotate([0, 90, 0])
                 cylinder(d = 2.85, h = 8.0, center = true);
         }
+
+        // Subtle 0.5mm debossed Hex-F + FIELD-MATRIX.CA brand mark on underside (mirrored for bottom-up reading)
+        translate([0, 0, -0.05])
+            linear_extrude(0.55)
+            mirror([1, 0, 0])
+            fm_brand_underside_2d(shell_w, shell_d);
     }
 }
 

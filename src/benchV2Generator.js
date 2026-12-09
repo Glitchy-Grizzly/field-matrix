@@ -40,6 +40,28 @@ latch_offsets = (depth >= 180) ? [-depth * 0.25, depth * 0.25] : [0]; // Auto du
 
 bay_w = (width - (wall * (num_drawers + 1))) / num_drawers;
 
+// Reusable Field Matrix Hex-F + FIELD-MATRIX.CA Horizontal Lockup (2D, debossed 0.5mm on PEI-facing back wall)
+module fm_hex_f_2d(s = 9.0) {
+    r = s / 2;
+    ring_w = max(0.85, s * 0.09);
+    difference() {
+        rotate([0, 0, 30]) circle(r = r, $fn = 6);
+        rotate([0, 0, 30]) circle(r = r - ring_w, $fn = 6);
+    }
+    scale([s / 20, s / 20])
+    polygon(points = [
+        [-3.4, -5.6], [-1.0, -5.6], [-1.0, -1.1], [3.2, -1.1],
+        [3.8,  1.2], [-1.0,  1.2], [-1.0,  3.3], [4.6,  3.3],
+        [5.4,  5.6], [-3.4,  5.6]
+    ]);
+}
+
+module fm_brand_backplate_2d() {
+    translate([-30, 0]) fm_hex_f_2d(8.6);
+    translate([-22, 0])
+        text("FIELD-MATRIX.CA", size = 4.2, font = "Liberation Sans:style=Bold", halign = "left", valign = "center");
+}
+
 module bench_shell() {
     difference() {
         union() {
@@ -118,6 +140,12 @@ module bench_shell() {
                 rotate([90, 0, 0])
                 cylinder(h = 5.5, r = 1.35, center=true, $fn=32);
         }
+
+        // 5d. Subtle 0.5mm debossed Hex-F + FIELD-MATRIX.CA on exterior back wall (PEI-facing, clears all rear magnets!)
+        translate([0, depth/2 - 0.50, -height/2 + 6.5])
+            rotate([90, 0, 180])
+            linear_extrude(0.55)
+            fm_brand_backplate_2d();
     }
     
             // 6. Standalone Support-Free Top Catch Hook + Flat-Rib Parking Detent
@@ -225,6 +253,21 @@ track_w = min(80, face_w - 12);
 track_h = 16;
 track_depth = 5;
 
+module fm_hex_f_2d(s = 12) {
+    r = s / 2;
+    ring_w = max(0.85, s * 0.085);
+    difference() {
+        rotate([0, 0, 30]) circle(r = r, $fn = 6);
+        rotate([0, 0, 30]) circle(r = r - ring_w, $fn = 6);
+    }
+    scale([s / 20, s / 20])
+    polygon(points = [
+        [-3.4, -5.6], [-1.0, -5.6], [-1.0, -1.1], [3.2, -1.1],
+        [3.8,  1.2], [-1.0,  1.2], [-1.0,  3.3], [4.6,  3.3],
+        [5.4,  5.6], [-3.4,  5.6]
+    ]);
+}
+
 module drawer() {
     difference() {
         translate([0, 0, drawer_h/2])
@@ -247,6 +290,12 @@ module drawer() {
         translate([0, drawer_d/2 + 0.05, drawer_h/2])
             rotate([90, 0, 0])
             cylinder(h = 1.85, d = 8.2, $fn = 48);
+
+        // Signature Hex-F Emblem debossed 0.45mm into drawer underside (1.95mm solid floor remaining)
+        translate([0, 0, -0.05])
+            linear_extrude(0.50)
+            mirror([1, 0, 0])
+            fm_hex_f_2d(12);
     }
     
     
@@ -857,6 +906,28 @@ track_h = 16;
 track_depth = 5;
 plate_w = track_w - 4.25; // Snug 0.25mm width clearance inside track_w - 4.0 slot
 
+// Reusable Field Matrix Hex-F + FIELD-MATRIX.CA Brand Modules (zero supports, PEI-facing deboss)
+module fm_hex_f_2d(s = 12) {
+    r = s / 2;
+    ring_w = max(0.85, s * 0.085);
+    difference() {
+        rotate([0, 0, 30]) circle(r = r, $fn = 6);
+        rotate([0, 0, 30]) circle(r = r - ring_w, $fn = 6);
+    }
+    scale([s / 20, s / 20])
+    polygon(points = [
+        [-3.4, -5.6], [-1.0, -5.6], [-1.0, -1.1], [3.2, -1.1],
+        [3.8,  1.2], [-1.0,  1.2], [-1.0,  3.3], [4.6,  3.3],
+        [5.4,  5.6], [-3.4,  5.6]
+    ]);
+}
+
+module fm_brand_backplate_2d() {
+    translate([-30, 0]) fm_hex_f_2d(8.6);
+    translate([-22, 0])
+        text("FIELD-MATRIX.CA", size = 4.2, font = "Liberation Sans:style=Bold", halign = "left", valign = "center");
+}
+
 // --- 1. SHELL MODULE ---
 module bench_shell(n_bays = num_drawers) {
     bay_w = (width - (wall * (n_bays + 1))) / n_bays;
@@ -927,6 +998,12 @@ module bench_shell(n_bays = num_drawers) {
                     rotate([90, 0, 0])
                     cylinder(h = 2.10, d = 8.2, $fn = 48);
             }
+
+            // 4d. Subtle 0.5mm debossed Hex-F + FIELD-MATRIX.CA on exterior back wall (PEI-facing, clears all rear magnets!)
+            translate([0, depth/2 - 0.50, -height/2 + 6.5])
+                rotate([90, 0, 180])
+                linear_extrude(0.55)
+                fm_brand_backplate_2d();
         }
             // 6. Standalone Support-Free Top Catch Hook + Flat-Rib Parking Detent
             for (side = [-1, 1], lo = latch_offsets) {
@@ -1004,6 +1081,12 @@ module drawer(div_rows = 3, div_cols = 1, n_bays = num_drawers) {
         translate([0, drawer_d/2 + 0.05, drawer_h/2])
             rotate([90, 0, 0])
             cylinder(h = 1.85, d = 8.2, $fn = 48);
+
+        // Signature Hex-F Emblem debossed 0.45mm into drawer underside (1.95mm solid floor remaining)
+        translate([0, 0, -0.05])
+            linear_extrude(0.50)
+            mirror([1, 0, 0])
+            fm_hex_f_2d(12);
     }
 
     inner_w = drawer_w - (d_wall * 2);
